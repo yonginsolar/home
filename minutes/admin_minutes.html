@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.128
+Version: v1.2.129
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
 Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 및 다른 접수의 선택 유지.
 -->
@@ -20,7 +20,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.128 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.129 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -1069,7 +1069,17 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             try{
                 await loadToolScript('/minutes/board_minute_visibility_v1.js?v=1','sha384-j7e+DhkVmhzruKQZuK14v0ZqEGndZ/en0g1Mat8AmtuFHreZyjzjwq9sRNrxG6My',8000);
                 if(current())window.BoardMinuteVisibility.open({current,opener,notify:showToast,sanitize:html=>sanitizeHtml(html,true),
-                    request:(args,signal)=>supabase.rpc('board_minute_visibility',{p_package_id:pid,p_minute_id:m.id,...args}).abortSignal(signal)});
+                    request:async(args,signal)=>{
+                        const reply=await supabase.rpc('board_minute_visibility',{p_package_id:pid,p_minute_id:m.id,...args}).abortSignal(signal);
+                        if(reply.data?.saved&&!reply.error){
+                            // Same-origin readers reauthorize; no content or decision travels between tabs.
+                            try{
+                                const channel=new BroadcastChannel('board-minute-publication');
+                                channel.postMessage(m.id);channel.close();
+                            }catch(_){/* Readers also check on resume and export. */}
+                        }
+                        return reply;
+                    }});
             }catch{if(current())showToast('공개 설정을 열지 못했습니다. 다시 시도해 주세요.');}
             finally{opener.disabled=false;}
         }

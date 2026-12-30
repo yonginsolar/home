@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.109
+			    Version: v1.0.110
+                Change: Recheck the active minutes before printing, resuming or exporting files.
 			    Change: Share one preview per signer within a document read; distinguish unavailable status.
 -->
 <html lang="ko">
@@ -15,7 +16,7 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.109 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.110 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
@@ -112,6 +113,15 @@
             #standalone-document-links > a,#minute-detail-login{box-sizing:border-box;align-items:center;min-height:44px;font-size:15px;color:var(--theme-text,#172822);background:var(--theme-surface,#fff);border-color:var(--theme-border,#dce6df)}
             #minute-detail-login:not([hidden]){display:inline-flex}
         }
+        /* Browser menu printing cannot wait for access checks. Use the checked print window. */
+        @media print {
+            #detail-panel:has(#detail-content[data-document-type="MINUTES"]) > * { display:none!important }
+            #detail-panel:has(#detail-content[data-document-type="MINUTES"])::before {
+                content:"의사록은 문서의 ‘출력·PDF’에서 최신 공개 범위를 확인한 뒤 인쇄해 주세요.";
+            }
+        }
+        #detail-panel[data-minute-check] :is(#detail-content,#doc-attachments,#signatures-panel) { visibility:hidden!important }
+        #detail-panel[data-minute-check]::before { content:"공개 범위 확인 중…"; display:block; }
         @media print{#standalone-document-links,#minute-detail-state{display:none!important}}
         @media screen {
             .list-panel, .detail-panel { box-sizing:border-box; min-width:0; }
@@ -1121,7 +1131,10 @@
             list.replaceChildren();
             wrap.style.display = 'block';
             const current=()=>detailCurrent(renderVersion);
-            const resolve=resolveDocumentAttachment;
+            const minute=doc.doc_type==='MINUTES'&&activeDocument?.doc===doc&&activeDocument.check?activeDocument:null;
+            const allowed=async signal=>current()&&!signal?.aborted&&
+                (!minute||await minute.check()===minute)&&current()&&!signal?.aborted;
+            const resolve=ref=>resolveDocumentAttachment(ref,!!minute);
             const other=[];
             urls.forEach((url,i)=>{
                 const row=document.createElement('li');list.append(row);
@@ -1158,7 +1171,10 @@
                         try{
                             const reader=await window.ERPReadDeadline.run(signal=>boardReader(signal),{signal:controller.signal,timeoutMs:DOCUMENT_PDF_DEADLINE_MS});
                             if(!owns())return;
-                            stop=reader.mountDocumentPdf(host,{filename:name,current:owns,expiresAt,loadPdf:async({signal})=>{
+                            stop=reader.mountDocumentPdf(host,{filename:name,current:owns,expiresAt,
+                                authorizeExport:minute?({signal})=>allowed(signal):undefined,
+                                loadPdf:async({signal})=>{
+                                if(minute&&!await allowed(signal))throw Error('ATTACHMENT_DENIED');
                                 signal.throwIfAborted();
                                 const resolved=safeUrl(await resolve(url));
                                 if(signal.aborted||!owns()||!resolved)throw Error('ATTACHMENT_DENIED');
@@ -1171,6 +1187,35 @@
                         }finally{if(loading===controller)loading=null;}
                     };
                     fold.addEventListener('toggle',()=>{clear();if(fold.open&&current())void display();});
+                    return;
+                }
+                if(minute){
+                    const open=document.createElement('button'),error=document.createElement('span');
+                    open.type='button';open.textContent=name+' · 열기';error.setAttribute('role','alert');
+                    open.onclick=async()=>{
+                        if(!current()||open.disabled)return;
+                        const popup=window.open('','_blank');
+                        if(!popup){error.textContent='팝업을 허용해 주세요.';return;}
+                        popup.opener=null;
+                        open.disabled=true;error.textContent='';
+                        try{
+                            if(!await allowed()||popup.closed){popup.close();return;}
+                            const safe=safeUrl(await window.ERPReadDeadline.run(()=>resolve(url)));
+                            if(!current()||!safe||popup.closed)throw Error('ATTACHMENT_DENIED');
+                            popup.location.replace(safe);
+                        }catch(_){
+                            popup.close();
+                            if(current())error.textContent='첨부파일을 열 수 없습니다.';
+                        }finally{open.disabled=false;}
+                    };
+                    row.append(open,error);
+                    if(isPreviewableImageAttachment(url,name))other.push((async()=>{
+                        const safe=safeUrl(await resolve(url));
+                        if(!current()||!safe)return;
+                        const image=document.createElement('img');
+                        image.className='attachment-preview-img';image.loading='lazy';image.alt=name;
+                        image.onerror=()=>{image.hidden=true;};image.src=safe;row.prepend(image);
+                    })());
                     return;
                 }
                 other.push((async()=>{
@@ -1405,6 +1450,11 @@
         }
 
         function showList(returnFocus=true) {
+            if(detailContent.dataset.documentType==='MINUTES'){
+                detailContent.replaceChildren();detailTitle.textContent='';detailMeta.textContent='';
+                document.getElementById('signatures-list').replaceChildren();
+                document.getElementById('ui-attachments').replaceChildren();
+            }
             nextDetailRequest();
             document.documentElement.removeAttribute('data-portal-document-loading');
             delete document.body.dataset.portalDocumentDetail;
@@ -2246,6 +2296,119 @@
             });
             ui.list.replaceChildren(...elements);
         }
+        // A signed original is immutable, but the member edition can change independently.
+        // Scope every check to the active detail. A notification invalidates even a pending read.
+        function watchMinuteEdition(entry,current){
+            const {doc,id}=entry;
+            let flight,epoch=0;
+            const fields=['id','coop_id','doc_type','published_at','visibility','title','content',
+                'file_urls','file_names','file_url','file_links','board_member_copy','requires_sign','signer_ids','status'];
+            const verify=async generation=>{
+                try{
+                    const result=await window.ERPReadDeadline.run(signal=>readMinuteDetail(id,signal),
+                        {signal:entry.controller.signal});
+                    if(!current()||epoch!==generation)return null;
+                    const fresh=result.doc;
+                    if(!fresh?.published_at||fresh.doc_type!=='MINUTES'||fresh.coop_id!==doc.coop_id||fresh.id!==id){
+                        const request=beginDocumentRead('minute',id,'의사록');
+                        setUnavailableDocument(result.blocked||unreadableMinute);
+                        finishDocumentRead(request);
+                        return null;
+                    }
+                    if(fields.every(key=>JSON.stringify(doc[key])===JSON.stringify(fresh[key])))return entry;
+                    // Render the checked snapshot once; replace old previews, file handles and signers together.
+                    void openDocumentById(id,result);
+                    return activeDocument?.doc===fresh?activeDocument:null;
+                }catch(error){
+                    if(current()&&epoch===generation){
+                        const request=beginDocumentRead('minute',id,'의사록');
+                        documentReadFailed(request,error,unreadableMinute);
+                        finishDocumentRead(request);
+                    }
+                    return null;
+                }finally{
+                    if(epoch===generation){
+                        flight=null;
+                        if(current()&&!document.hidden)delete detailPanel.dataset.minuteCheck;
+                    }
+                }
+            };
+            entry.controller=new AbortController();
+            entry.check=()=>{
+                if(!current())return Promise.resolve(null);
+                return flight||=verify(epoch);
+            };
+            entry.invalidate=()=>{
+                if(!current())return;
+                detailPanel.dataset.minuteCheck='';
+                epoch++;entry.controller.abort();flight=null;entry.controller=new AbortController();
+                if(!document.hidden)void entry.check();
+            };
+            documentReaderDisposers.add(()=>{
+                epoch++;entry.controller.abort();
+                delete detailPanel.dataset.minuteCheck;
+            });
+        }
+        let minutePrint=null;
+        async function printLatestMinute(entry,message){
+            if(entry!==activeDocument||!entry.current())return;
+            if(minutePrint?.entry===entry&&!minutePrint.popup.closed){
+                minutePrint.popup.focus();return;
+            }
+            minutePrint?.dispose();
+            const popup=window.open('','_blank');
+            if(!popup){message.textContent='팝업을 허용한 뒤 다시 시도해 주세요.';return;}
+            popup.opener=null;
+            const target=popup.document;
+            const owned=()=>{try{return !popup.closed&&popup.document===target;}catch(_){return false;}};
+            const dispose=()=>{
+                if(minutePrint?.popup===popup)minutePrint=null;
+                documentReaderDisposers.delete(dispose);
+                if(owned()){target.body.replaceChildren();popup.close();}
+            };
+            minutePrint={popup,entry,dispose};
+            try{
+                message.textContent='';
+                target.body.textContent='공개 범위를 확인하고 있습니다…';
+                const verified=await entry.check();
+                if(!verified?.current()||!owned()||minutePrint?.popup!==popup){dispose();return;}
+                minutePrint.entry=verified;
+                documentReaderDisposers.add(dispose);
+                popup.addEventListener('afterprint',()=>{
+                    // Give Chromium time to hand the completed PDF to the save dialog.
+                    if(owned())target.body.replaceChildren();
+                    window.setTimeout(dispose,500);
+                },{once:true});
+                const source=verified.doc;
+                const style=target.createElement('style');
+                style.textContent='@page{size:A4;margin:18mm}body{margin:0;font:11pt/1.65 sans-serif;overflow-wrap:anywhere}'+
+                    'h1{font-size:17pt}h2{font-size:13pt}h1,h2,h3{break-after:avoid}img,table{max-width:100%}'+
+                    'p{margin:0 0 .55em}.source-agenda-row{margin:.6em 0}';
+                target.head.append(style);
+                const heading=target.createElement('h1'),body=target.createElement('div');
+                target.title=heading.textContent=source.title||'의사록';
+                body.innerHTML=sanitizeHtml(source.content||'');
+                const title=body.querySelector('h1');
+                if(!title||title.textContent.trim()!==heading.textContent)body.prepend(heading);
+                if(body.querySelector('img')){
+                    await Promise.race([Promise.allSettled([...body.querySelectorAll('img')].map(img=>img.decode())),
+                        new Promise(resolve=>setTimeout(resolve,3000))]);
+                    if(!verified.current()||await verified.check()!==verified){dispose();return;}
+                }
+                if(!verified.current()||!owned()||minutePrint?.popup!==popup){dispose();return;}
+                target.body.replaceChildren(body);
+                popup.focus();popup.print();
+            }catch(_){
+                dispose();
+                if(entry.current())message.textContent='출력 화면을 열지 못했습니다.';
+            }
+        }
+        window.addEventListener('keydown',event=>{
+            if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='p'&&!event.altKey&&!event.shiftKey&&activeDocument?.printMinute){
+                event.preventDefault();
+                if(!event.repeat)void activeDocument.printMinute();
+            }
+        });
         function clearDocumentActions(){
             activeDocument=null;
             const host=document.getElementById('governance-document-actions');host.hidden=true;host.replaceChildren();
@@ -2260,7 +2423,13 @@
             const host=document.getElementById('governance-document-actions'), message=document.createElement('span');
             message.setAttribute('role','status');
             const add=(title,run)=>{const b=document.createElement('button');b.type='button';b.className='btn-back';b.textContent=title;b.onclick=run;host.append(b);return b;};
-            add('🖨️ 출력·PDF',()=>printDocument(doc,kind,current,message,noticePresentation));
+            const entry=activeDocument;
+            if(doc.doc_type==='MINUTES'&&kind==='MINUTES'){
+                entry.current=current;
+                watchMinuteEdition(entry,current);
+                entry.printMinute=()=>printLatestMinute(entry,message);
+            }
+            add('🖨️ 출력·PDF',entry.printMinute||(()=>printDocument(doc,kind,current,message,noticePresentation)));
             const copyButton=add('🔗 링크 복사',async()=>{
                 if(!current())return;
                 const boardOriginal=isOriginalBoardMaterial(doc);
@@ -2744,14 +2913,38 @@
             return {doc,noticePresentation:doc.doc_type==='NOTICE'?await readNoticePresentation(signal):null};
         }
 
-        async function openDocumentById(targetId) {
+        // Subscribe before starting the first read, not only after the first response.
+        function listenForMinuteChanges(request){
+            try{
+                const channel=new BroadcastChannel('board-minute-publication');
+                channel.onmessage=event=>{
+                    if(event.data!==request.id||!detailCurrent(request.version))return;
+                    if(activeDocument?.revision===request.version)activeDocument.invalidate?.();
+                    else request.superseded=true;
+                };
+                documentReaderDisposers.add(()=>channel.close());
+            }catch(_){/* Other origins and browsers use the server check on resume and export. */}
+        }
+        function retryLatestMinute(request){
+            const retry=()=>{
+                if(document.hidden||!detailCurrent(request.version))return;
+                void openDocumentById(request.id);
+            };
+            if(document.hidden){
+                document.addEventListener('visibilitychange',retry);
+                documentReaderDisposers.add(()=>document.removeEventListener('visibilitychange',retry));
+            }else retry();
+        }
+        async function openDocumentById(targetId,confirmed=null) {
             if (noticeOnlyMode||!targetId||!documentReaderCurrent()) return;
             const request=beginDocumentRead('minute',targetId,'문서');
+            listenForMinuteChanges(request);
             const requestVersion=request.version;
             const current=()=>detailCurrent(requestVersion);
             try{
-                const {doc,blocked,noticePresentation}=await window.ERPReadDeadline.run(signal=>readMinuteDetail(targetId,signal),{signal:request.controller.signal});
+                const {doc,blocked,noticePresentation}=confirmed||await window.ERPReadDeadline.run(signal=>readMinuteDetail(targetId,signal),{signal:request.controller.signal});
                 if(!current())return;
+                if(request.superseded||(request.suspended&&doc?.doc_type==='MINUTES')){retryLatestMinute(request);return;}
                 if(blocked){setUnavailableDocument(blocked);return;}
                 if(isBoardMaterial(doc)){
                     if(!doc.board_member_copy)cachedCanReadBoardMaterials=true;
@@ -3148,9 +3341,10 @@
             cancelBoxListRead();
             resetBoardPublicationChecks();
             clearDocumentReaders();
-            resumeDocumentDetail=minuteDetailRead?{kind:minuteDetailRead.kind,id:minuteDetailRead.id}:null;
+            resumeDocumentDetail=activeDocument?.check?{kind:'minute',id:activeDocument.id}
+                :minuteDetailRead?{kind:minuteDetailRead.kind,id:minuteDetailRead.id}:null;
             if(resumeDocumentDetail)nextDetailRequest();
-            if(directStandaloneDocument||standaloneBoardReader||detailContent.dataset.documentType==='BOARD_MATERIAL'){
+            if(directStandaloneDocument||standaloneBoardReader||['BOARD_MATERIAL','MINUTES'].includes(detailContent.dataset.documentType)){
                 detailTitle.textContent='';detailMeta.textContent='';detailContent.replaceChildren();showList(false);
                 document.getElementById('signatures-list').replaceChildren();
                 document.getElementById('ui-attachments').replaceChildren();
@@ -3174,7 +3368,13 @@
             }
         });
         document.addEventListener('visibilitychange',()=>{
-            if(document.visibilityState==='visible')refreshLoadedBoardPublications();
+            if(document.hidden){
+                if(activeDocument?.check)detailPanel.dataset.minuteCheck='';
+                else if(minuteDetailRead?.kind==='minute')minuteDetailRead.suspended=true;
+                return;
+            }
+            if(activeDocument?.check)void activeDocument.check();
+            refreshLoadedBoardPublications();
         });
         if(window.frameElement)new MutationObserver(()=>{
             if(!window.frameElement?.hidden){
