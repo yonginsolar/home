@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.245
+Version: v1.0.246
 Change: 2026-12-31 - 전원 확정 시 급여 회계 반영·미지급 정정 및 지급 상태.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
@@ -18,7 +18,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.245 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.246 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -690,15 +690,15 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   </div>
   <div class="row g-2 mt-1">
     <div class="col-6">
-      <label class="small text-muted" for="durunuriEmpSupport">두루누리 근로자 지원분 (같은 귀속월 반영)</label>
-      <input data-number-group type="number" id="durunuriEmpSupport" class="form-control bg-light text-primary fw-bold" value="0" readonly>
+      <label class="small text-muted" for="durunuriEmpSupport">두루누리 근로자 지원분</label>
+      <input data-number-group="won" type="number" id="durunuriEmpSupport" class="form-control bg-light text-primary fw-bold" value="0" readonly>
     </div>
     <div class="col-6">
-      <label class="small text-muted" for="durunuriBizSupport">두루누리 사업주 지원분 (같은 귀속월 반영)</label>
-      <input data-number-group type="number" id="durunuriBizSupport" class="form-control bg-light text-primary fw-bold" value="0" readonly>
+      <label class="small text-muted" for="durunuriBizSupport">두루누리 사업주 지원분</label>
+      <input data-number-group="won" type="number" id="durunuriBizSupport" class="form-control bg-light text-primary fw-bold" value="0" readonly>
     </div>
     <div class="col-12">
-      <div class="form-text">완료된 같은 귀속월 4대보험 결재의 지원금이 해당 월 급여 계산·급여대장·회계 연동에 자동 반영됩니다.</div>
+      <div class="form-text" id="durunuriSalaryState" role="status"></div>
     </div>
   </div>
 <div class="d-flex gap-2 mt-3">
@@ -3947,7 +3947,7 @@ const employeeFeatureAssets = (() => {
         SalarySlipPrintV3:'salary_slip_print_v3.js',
         ExpoEmployeeCertificate:'expo_employee_certificate.js?v=20261022-1',
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
-        PayrollDurunuriModule:'payroll_durunuri_ledger_v2.js?v=cf-7445d640c2667d04158ca0990568b509',
+        PayrollDurunuriModule:'payroll_durunuri_ledger_v3.js?v=cf-366630f08c1c3d30c6136fe1e1779cd0',
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
         CoopLeaveCalendar:'/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d',
         ContractPayroll:'contract_payroll_v3.js',
@@ -3993,7 +3993,7 @@ const employeeFeatureAssets = (() => {
                 CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg',
-                PayrollDurunuriModule:'sha384-b3ElBR/n7/79eQxViW2cw4RxXyU1ZHJZVoPxpuk0IEDdFwAkfFp/LrJKSPHPDvpI',
+                PayrollDurunuriModule:'sha384-9iMaJ4e3qq0EDv0aMTLsP3YxkhycO6sPLSjF5FXBw0hQ+BBDk7wAtIIzsHr55Fd6',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
@@ -4152,7 +4152,18 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
         });
     }
 
-    document.getElementById("btnConfirmYes").onclick = function() { if(confirmCallback) confirmCallback(); confirmModal.hide(); };
+    // Bootstrap ignores hide() while the opening transition is in progress.
+    const yesButton=document.getElementById('btnConfirmYes');
+    const confirmBox=document.getElementById('confirmModal');
+    confirmBox.addEventListener('show.bs.modal',()=>{yesButton.disabled=true;});
+    confirmBox.addEventListener('shown.bs.modal',()=>{yesButton.disabled=false;});
+    yesButton.onclick=()=>{
+        if(yesButton.disabled)return;
+        yesButton.disabled=true;
+        const callback=confirmCallback;
+        confirmCallback=null;
+        try { if(callback)callback(); } finally { confirmModal.hide(); }
+    };
     document.getElementById("salaryMonth").value = employeeSalarySelectedMonth = formatAdminEmployeeKstMonth();
     document.getElementById("ledgerMonth").value = formatAdminEmployeeKstMonth();
     const payrollImportMonthInput = document.getElementById('payrollImportMonth');
@@ -4558,6 +4569,7 @@ async function saveDurunuriEligibilityProfile() {
 }
 
 function resetDurunuriSupportState() {
+    document.getElementById('durunuriSalaryState').textContent='';
     currentDurunuriSupport = { emp_support: 0, biz_support: 0, apply_month: '', source_month: '' };
     const empEl = document.getElementById('durunuriEmpSupport');
     const bizEl = document.getElementById('durunuriBizSupport');
@@ -4579,6 +4591,7 @@ function applyEmployeeSalarySupport(month, empId, supportMap) {
     const bizEl = document.getElementById('durunuriBizSupport');
     if (empEl) empEl.value = Math.round(currentDurunuriSupport.emp_support);
     if (bizEl) bizEl.value = Math.round(currentDurunuriSupport.biz_support);
+    document.getElementById('durunuriSalaryState').textContent='급여 반영액';
 }
 
 async function logHrAudit(action, summary, detail = null) {
@@ -8985,7 +8998,54 @@ function calculateAdminEmployeePayrollTax(monthlyIncome, profile = {}) {
     });
 } // End of calculateAdminEmployeePayrollTax
 
+function salaryEmployeeInsurance(taxBase,rule){
+    const amount=window.ERPAnnualSettings.insuranceAmount;
+    const hlt=amount(taxBase,rule.health_rate_emp,10);
+    return {pen:amount(taxBase,rule.pension_rate_emp),hlt,care:amount(hlt,rule.care_rate_ratio,10),emp:amount(taxBase,rule.employ_rate_emp)};
+}
+// Uses the same scoped monthly response and tax/insurance calculation as confirmation.
+function paintDurunuriEstimate(ctx){
+    if(!ctx || ctx.owner!==getHrSettingsOwner() || ctx.empId!==String(currentEmpId)
+        || ctx.month!==employeeSalarySelectedMonth || ctx!==currentPayrollContractContext)return;
+    const info=ctx.duru, box=document.getElementById('durunuriSalaryState');
+    if(!info)return;
+    const saved=info.saved?.[ctx.empId], q=saved||info.quotes?.[ctx.empId];
+    const pending=info.delta;
+    let caption='';
+    if(q){
+        const emp=Number(q.emp_support),biz=Number(q.biz_support);
+        document.getElementById('durunuriEmpSupport').value=String(emp);
+        document.getElementById('durunuriBizSupport').value=String(biz);
+        caption=q.basis_month ? q.basis_month+' 보험료 기준 · '+q.rate+'% 예상' : '급여 반영액';
+        if(info.matched) caption='고지 확인';
+        if(!saved&&info.matched)caption='고지 기준';
+        try{
+            const row=ctx.savedRow,rule=info.rates;
+            let net;
+            if(row&&ctx.moneyInput===salaryMoneyInputSignature()) net=Number(row.net_pay)+emp;
+            else if(rule){
+                if(document.querySelector('#tabSalary input[data-number-group]:invalid'))throw Error();
+                const wage=salaryPaymentInputs(),base=calculateAdminEmployeeSalaryTaxBaseFromInputs(rule);
+                const {pen,hlt,care,emp:employment}=salaryEmployeeInsurance(base,rule);
+                const income=calculateAdminEmployeePayrollTax(base,getSalaryTaxInputProfile()).incomeTax;
+                const local=Math.floor(income*rule.local_tax_rate_ratio/10)*10;
+                const tax=getSalaryTaxAdjustmentInput();
+                const cuts=pen+hlt+care+employment+income+local+Number(row?.ded_advance||0)+Number(row?.ded_capital||0)
+                    -Math.max(0,tax.income)-Math.max(0,tax.local)-emp;
+                if(cuts>=0&&emp<=pen+hlt+care+employment)net=wage.pay_total-cuts;
+            }
+            if(Number.isSafeInteger(net)&&net>=0)caption+=' · 실수령 '+formatAdminEmployeeWon(net);
+            else if(rule)caption+=' · 지급액 확인 필요';
+        }catch{caption+=' · 지급액 확인 필요';}
+    }
+    if(pending&&(pending.employee_delta||pending.company_delta)){
+        const signed=n=>(n>0?'+':'')+Number(n).toLocaleString('ko-KR')+'원';
+        caption+=(caption?' · ':'')+'전체 고지 차액: 직원 '+signed(pending.employee_delta)+' / 조합 '+signed(pending.company_delta);
+    }
+    box.textContent=caption;
+}
 function syncSalaryTaxPreview() {
+    paintDurunuriEstimate(currentPayrollContractContext);
     const previewEl = document.getElementById('salaryTaxPreviewText');
     if (!previewEl) return;
     const context=currentPayrollContractContext;
@@ -9027,12 +9087,20 @@ async function readEmployeeMonthTeam(month,readContext,edit=null){
         button.textContent=text;button.onclick=()=>{if(current()&&canUseEmployeeSalaryMonth(month))run(button);};return button;
     };
     try {
-        const request=_supabase.rpc(edit?'erp_set_month_payroll_target':'erp_month_payroll_team',
+        const initial=!edit&&readContext.initialTeam;
+        readContext.initialTeam=null;
+        const request=initial?null:_supabase.rpc(edit?'erp_set_month_payroll_target':'erp_month_payroll_team',
             {p_coop:coop,p_month:month,...edit});
         if(edit)for(const b of box.querySelectorAll('button'))b.disabled=true;
-        const {data:t,error}=await window.ERPReadDeadline.query(edit&&typeof request.retry==='function'?request.retry(false):request,readContext.signal);
+        const {data:t,error}=await (initial||window.ERPReadDeadline.query(edit&&typeof request.retry==='function'?request.retry(false):request,readContext.signal));
         if(!current())return;
         if(error||!Array.isArray(t?.members)||t.month!==month)throw Error();
+        readContext.duru=t.duru||null;
+        if(edit){readContext.teamSupport=null;applyEmployeeSalarySupport(month,stamp.emp,t.duru?.saved);}
+        if(currentPayrollContractContext?.readContext===readContext){
+            currentPayrollContractContext.duru=readContext.duru;
+            paintDurunuriEstimate(currentPayrollContractContext);
+        }
         const headline=document.createElement('div');headline.className='d-flex gap-2 align-items-center flex-wrap';
         const count=document.createElement('strong');
         count.textContent='급여 확정 '+t.confirmed+'/'+(t.confirmed+t.missing)+'명';
@@ -9071,7 +9139,7 @@ async function readEmployeeMonthTeam(month,readContext,edit=null){
             cta.className='btn btn-primary btn-sm';cta.disabled=!t.approval;headline.append(cta);
         }
         if(t.confirmed&&!t.missing){
-            const savedSupport=await readContext.salarySupport;
+            const savedSupport=Object.hasOwn(t,'duru')?t.duru?.saved||{}:await readContext.salarySupport;
             if(!current())return;
             if(!readContext.teamSupport){
                 readContext.teamSupport=window.ERPReadDeadline.run(signal=>
@@ -9103,6 +9171,7 @@ async function loadSalaryData({readContext} = {}) {
     const initialDraft = snapshotEmployeeDetailTabDraft('tabSalary');
     const draftUntouched = () => [...initialDraft].every(([id,value]) => employeeDetailDraftValue(document.getElementById(id)) === value);
     currentPayrollContractContext = null;
+    resetDurunuriSupportState();
     const badge = document.getElementById("salaryStatusBadge");
     const alertBox = document.getElementById("salaryAlertBox");
     const workDescriptionInput = document.getElementById("workDescription");
@@ -9167,8 +9236,18 @@ async function loadSalaryData({readContext} = {}) {
         })();
         const supportModule=getDurunuriModuleAdmin();
         if (!supportModule && !isHrWorkforceLiteProfile()) throw Error('SUPPORT_MODULE_UNAVAILABLE');
-        const salarySupport=supportModule?supportModule.getSupportMap(_supabase,month,
-            {coopId:getAdminEmployeeScopedCoopId(),signal:readContext?.signal}):null;
+        const supportCoop=getAdminEmployeeScopedCoopId();
+        const legacySupport=()=>supportModule.getSupportMap(_supabase,month,
+            {coopId:supportCoop,signal:readContext?.signal});
+        const teamRead=supportModule&&readContext&&!isHrWorkforceLiteProfile()&&!window.ExpoRuntimeBridge&&permissionSet.has('hr.admin')
+            ?Promise.resolve(window.ERPReadDeadline.query(_supabase.rpc('erp_month_payroll_team',{p_coop:supportCoop,p_month:month}),readContext.signal)):null;
+        if(teamRead)readContext.initialTeam=teamRead;
+        const salarySupport=!supportModule?null:!teamRead?legacySupport():teamRead.catch(()=>null).then(result=>{
+            if(!isCurrent())return {};
+            const t=result?.data;
+            return !result?.error&&t?.month===month&&Array.isArray(t.members)&&Object.hasOwn(t,'duru')
+                ?t.duru?.saved||{}:legacySupport();
+        });
         if(readContext&&salarySupport){
             readContext.salarySupport=salarySupport;
             void readEmployeeMonthTeam(month,readContext);
@@ -9218,7 +9297,8 @@ async function loadSalaryData({readContext} = {}) {
         alertBox.classList.remove("d-none");
     }
     document.getElementById('salaryCalculationMode').textContent = saved ? '확정 급여' : contractDefaults.manualResignation ? '퇴사 정산·소급 지급' : contractDefaults.linked ? '근로계약 기준' : '연봉 기준 자동 계산 (귀속월 기준)';
-    currentPayrollContractContext = {basis:contractBasis,defaults:contractDefaults,saved:!!saved,savedRow:saved,empId:String(empId),month,owner};
+    currentPayrollContractContext = {basis:contractBasis,defaults:contractDefaults,saved:!!saved,savedRow:saved,empId:String(empId),month,owner,
+        readContext,duru:readContext?.duru};
     ContractPayroll.render(document.getElementById('salaryContractBasis'),contractBasis,!!saved);
     document.getElementById('salaryContractReviewBox').hidden = !!saved || !contractDefaults.linked;
     document.getElementById('salaryContractReviewed').checked = false;
@@ -9322,6 +9402,7 @@ async function loadSalaryData({readContext} = {}) {
     syncSalaryTaxPreview();
     checkpointEmployeeDetailDraft(document.getElementById('tabSalary'));
     applyEmployeeSalarySupport(month,empId,supportMap);
+    paintDurunuriEstimate(currentPayrollContractContext);
     if (!isCurrent()) return;
     return true;
 }
@@ -9995,11 +10076,7 @@ async function persistSalary() {
 
     // 3. 4대보험 계산 (DB 요율 적용)
     // 미등록 연도는 앞에서 차단하며, 명시적으로 등록된 0도 그대로 적용한다.
-    const insurance = window.ERPAnnualSettings.insuranceAmount;
-    const pen = insurance(tax_base, rule.pension_rate_emp);
-    const hlt = insurance(tax_base, rule.health_rate_emp, 10);
-    const care = insurance(hlt, rule.care_rate_ratio, 10);
-    const emp = insurance(tax_base, rule.employ_rate_emp);
+    const {pen,hlt,care,emp}=salaryEmployeeInsurance(tax_base,rule);
 
     // 4. 소득세 계산 (국세청 간이세액표 + 직원별 설정 + 정산 환급)
     let taxCalc;
@@ -10043,7 +10120,7 @@ async function persistSalary() {
     employeeRateReview = rule.missingNextJanuary===Number(targetYear)+1
         ? {owner:getHrSettingsOwner(), month, year:rule.missingNextJanuary} : null;
     try {
-        const syncResult=stored.team_pending ? null : await syncApprovedDurunuriForAdminMonth(month,isSavedTargetCurrent);
+        const syncResult=stored.team_pending||stored.support_managed ? null : await syncApprovedDurunuriForAdminMonth(month,isSavedTargetCurrent);
         if(syncResult?.approval_id&&isSavedTargetCurrent())
             showAlert(`급여와 회사부담금을 저장했고, 같은 귀속월 4대보험 결재(#${syncResult.approval_id})의 두루누리 지원금을 반영했습니다.`);
     } catch(syncError) {

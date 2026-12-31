@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.299 | 급여 전원 확정 시 자동 반영과 실제 지급 확인 -->
+<!-- Version: v1.0.300 | 급여 전원 확정 시 자동 반영과 실제 지급 확인 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.299 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.300 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -238,7 +238,7 @@
 </script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v2.js?v=cf-7445d640c2667d04158ca0990568b509" integrity="sha384-b3ElBR/n7/79eQxViW2cw4RxXyU1ZHJZVoPxpuk0IEDdFwAkfFp/LrJKSPHPDvpI" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v3.js?v=cf-366630f08c1c3d30c6136fe1e1779cd0" integrity="sha384-9iMaJ4e3qq0EDv0aMTLsP3YxkhycO6sPLSjF5FXBw0hQ+BBDk7wAtIIzsHr55Fd6" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-3ba43e4f53f29124ffd33640edb76053" integrity="sha384-HqIlQiQExox55qWCm90rt9pkw+4yp22MlGeoTzUQVliwnJtPMne3HKlV0y4ptfOc" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
@@ -1117,7 +1117,7 @@
         <div class="list-group-item">대출상환: 입력 금액 중 이자를 분리해 이자비용/부채상환으로 나눕니다.</div>
         <div class="list-group-item">고급모드: 자산/부채/자본은 증감 방향과 상대계정을 직접 지정해야 하며, 기본 모드보다 정확한 분개가 가능합니다.</div>
         <div class="list-group-item">선급·미수 관리: 선급금(입력/차감)과 미수금(발생/회수)을 거래처별 잔액 기반으로 처리합니다.</div>
-        <div class="list-group-item">두루누리 지원금: 직원 관리에서 지원 대상과 확인 누계를 설정하고, 4대보험 지출결의 승인 후 전자결재 자동연동을 실행하면 직원별로 자동 배분됩니다.</div>
+        <div class="list-group-item">두루누리 지원금: 전월 보험료로 예상해 급여 전원 확정 시 반영합니다. 4대보험 결재 완료 후 미지급·미마감 1인분만 차액을 자동 정정합니다.</div>
         <div class="list-group-item">연말결산: 법정·임의 적립금은 조합 유형, 정관과 총회 의결을 확인해 반영합니다.</div>
       </div>
       </details>
@@ -1125,7 +1125,7 @@
         <details class="border rounded bg-light p-3">
           <summary class="fw-bold" style="cursor:pointer;">관리자용 보정 도구</summary>
           <div class="small text-muted mt-2 mb-3">
-            두루누리 정상 처리는 전자결재 자동연동을 사용합니다. 아래 기능은 자동연동 이전의 과거 자료를 입력하거나 불가피한 예외를 조정할 때만 사용하세요.
+            두루누리 고지 차액과 과거 지원 내역을 확인합니다.
           </div>
           <button type="button" class="btn btn-outline-secondary btn-sm" onclick="openDurunuriSupportModal()">두루누리 과거자료·예외 조정</button>
         </details>
@@ -1319,7 +1319,7 @@
           </div>
         </div>
         <div class="small text-muted mb-2">
-          정상 월은 이 화면에서 입력하지 않습니다. 4대보험 지출결의 승인 후 회계 자동연동을 실행하면 지원 대상으로 등록된 직원에게 급여대장 기준으로 자동 배분됩니다. 이 화면은 자동연동 이전의 과거 자료 입력과 불가피한 예외 조정에만 사용하세요.
+          여러 명의 합산 고지 차액은 직원별 지원 내역을 대조한 후 조정하세요.
         </div>
         <div class="border rounded bg-light p-3 mb-3">
           <div class="row g-3">
@@ -1361,6 +1361,7 @@
           </div>
           <p id="durunuriAllocationReview" class="alert alert-warning small mt-2 mb-0" role="alert" tabindex="-1" hidden></p>
         </div>
+        <p id="durunuriBillDifference" class="small fw-semibold mb-2" role="status" hidden></p>
         <div id="durunuriSupportSummary" class="small text-muted mb-2" role="status">목록을 불러와 주세요.</div>
         <div id="durunuriResult" class="mb-2" hidden>
           <p id="durunuriResultText" class="small mb-2" role="status"></p>
@@ -5822,12 +5823,20 @@ function currentDurunuriSupportList() {
 }
 function paintDurunuriSelection(message) {
     const ready = !!currentDurunuriSupportList();
+    const review=ready&&durunuriSupportList.review,delta=review?.delta,locked=review?.locked===true;
+    const status=document.getElementById('durunuriBillDifference');
+    const signed=n=>(n>0?'+':'')+Number(n).toLocaleString('ko-KR')+'원';
+    status.textContent=!review?'':!delta?'고지 확인 전':delta.employee_delta||delta.company_delta
+        ? '고지 차액 확인 · 직원 '+signed(delta.employee_delta)+' / 조합 '+signed(delta.company_delta)
+        : '고지 일치';
+    if(locked)status.textContent+=' · 지급·마감분 수정 불가';
+    status.hidden=!review;
     const body = document.getElementById('durunuriSupportBody');
     if (body) {
         body.hidden = !ready;
-        body.querySelectorAll('input').forEach(field => { field.disabled = !ready || !!durunuriSavePending; });
+        body.querySelectorAll('input').forEach(field => { field.disabled = locked || !ready || !!durunuriSavePending; });
     }
-    document.querySelectorAll('[data-durunuri-ready]').forEach(button => { button.disabled = !ready || !durunuriSupportRowsCache.length || !!durunuriSavePending; });
+    document.querySelectorAll('[data-durunuri-ready]').forEach(button => { button.disabled = locked || !ready || !durunuriSupportRowsCache.length || !!durunuriSavePending; });
     const save=document.querySelector('[onclick="saveDurunuriSupportRows()"]');
     if(save)save.disabled=save.disabled||!!durunuriSupportList?.needsRefresh||hasPendingApprovalFollowup();
     renderDurunuriSaveResult();
@@ -5859,7 +5868,7 @@ function refreshDurunuriSupportRows() {
     const scope = accountingReadScope(null, { modal: 'durunuriModal', valid: () =>
         canPerform('accounting.edit') && sourceEl.value === sourceMonth && applyEl.value === sourceMonth });
     return runAccountingRead('durunuri-support', JSON.stringify([scope.identity,sourceMonth]), scope,
-        () => module.loadEligiblePayrollRows(_supabase, sourceMonth), result => {
+        () => module.loadEligiblePayrollRows(_supabase, sourceMonth, null, {review:true,coopId:myInfo.coop_id}), result => {
         if (result?.source_month !== sourceMonth || result.apply_month !== sourceMonth || !Array.isArray(result.rows)) {
             return paintDurunuriSelection('목록의 귀속월을 확인하지 못했습니다. 다시 불러와 주세요.');
         }
@@ -5874,7 +5883,7 @@ function refreshDurunuriSupportRows() {
         showDurunuriAllocationReview('');
         durunuriHasProtectedAllocation = result.has_protected_allocation === true;
         durunuriSupportRowsCache = rows;
-        durunuriSupportList = { scope, month: sourceMonth, excluded: result.excluded?.length || 0 };
+        durunuriSupportList = { scope, month: sourceMonth, excluded: result.excluded?.length || 0,review:result.review };
         renderDurunuriSupportRows(rows);
         paintDurunuriSelection();
     }, message => paintDurunuriSelection(message), { start: () => {
@@ -5917,6 +5926,7 @@ async function saveDurunuriSupportRows() {
     if (document.querySelector('#durunuriSupportBody input[data-number-group]:invalid')?.reportValidity() === false) return;
     const list = currentDurunuriSupportList();
     if (!list || list.needsRefresh) return showAlert('알림', '선택한 귀속월의 목록을 다시 불러와 주세요.');
+    if (list.review?.locked) return;
     if (durunuriAllocationNeedsReview) return showDurunuriAllocationReview('이전 입력은 그대로 두었습니다. 고지서 금액을 확인한 뒤 다시 계산하거나 목록을 다시 불러오세요.');
     const module = getDurunuriModuleOrNull();
     if (!module) return showAlert('오류', '두루누리 모듈을 불러오지 못했습니다.');
