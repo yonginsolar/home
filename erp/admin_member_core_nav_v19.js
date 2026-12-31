@@ -10145,7 +10145,7 @@ function resetDonationBatchDraft() {
 }
 
 function donationGrantFields() {
-    return ['dn-member-id','dn-member-name','dn-date','dn-amount','dn-method','dn-note'].map(id=>document.getElementById(id)).filter(Boolean);
+    return ['dn-member-id','dn-member-name','dn-date','dn-amount','dn-note'].map(id=>document.getElementById(id)).filter(Boolean);
 }
 function donationGrantSnapshot() {
     return JSON.stringify(donationGrantFields().filter(node=>node.id!=='dn-member-name').map(node=>[node.id,node.id==='dn-amount'?String(node.value).replace(/,/g,''):node.value]));
@@ -10169,7 +10169,7 @@ function syncDonationGrantState() {
 }
 function clearDonationGrantDraft(clearBatch=true) {
     donationGrantState=null;
-    for(const node of donationGrantFields())node.value=node.id==='dn-method'?'transfer':'';
+    for(const node of donationGrantFields())node.value='';
     if(clearBatch)resetDonationBatchDraft();
     document.querySelectorAll('#tab-don-single input,#tab-don-single select,#tab-don-single button').forEach(node=>{node.disabled=true;});
     const status=document.getElementById('donation-grant-status');if(status)status.hidden=true;
@@ -10420,6 +10420,7 @@ function rejoinCapitalRpc(action,owner,member,entry,proof={}){
     return _supabase.rpc('erp_rejoin_capital_request',{p_action:action,p_coop:coop,p_member:member,p_capital:entry.capital,p_request:entry.request,...proof});
 }
 function rejoinCapitalMessage(outcome){
+    if(['FUND_POST_REVIEW','FUND_ACCOUNTING_INACTIVE','ERP_ACCOUNTING_SYNC_BUSY'].includes(outcome.error?.message)) return existingFundMessage(outcome);
     if(outcome.state==='not_received')return '이전 요청은 접수되지 않았습니다. 내용을 확인하고 다시 처리할 수 있습니다.';
     if(outcome.state==='processing')return '이전 요청을 처리 중입니다. 잠시 뒤 결과를 다시 확인해 주세요.';
     if(outcome.error?.message==='REJOIN_CAPITAL_ALREADY_USED')return '이 입금 이후 발급·거래·알림 기록이 있어 바로 취소할 수 없습니다. 연결된 업무를 먼저 확인해 주세요.';
@@ -10593,6 +10594,9 @@ async function updateExistingFundRecoveryHint(){
     }catch(_){/* Only render buttons after verifying the local intent scope. */}
 }
 function existingFundMessage(outcome){
+    if(outcome.error?.message==='FUND_POST_REVIEW')return '연결 전표가 변경되었습니다. 회계에서 전표를 먼저 확인해 주세요.';
+    if(outcome.error?.message==='FUND_ACCOUNTING_INACTIVE')return '회계 사용 설정을 먼저 확인해 주세요.';
+    if(outcome.error?.message==='ERP_ACCOUNTING_SYNC_BUSY')return '회계에서 연동 중입니다. 잠시 후 다시 시도해 주세요.';
     if(outcome.error?.message==='DONATION_ACCOUNTING_UNDO_REQUIRED')return '회계에서 기부금 전표 연동을 먼저 취소한 뒤 삭제해 주세요.';
     if(outcome.error?.message==='CAPITAL_ACCOUNTING_UNDO_REQUIRED')return '회계에서 출자금 전표 연동을 먼저 취소한 뒤 삭제해 주세요.';
     if(outcome.state==='processing')return '이전 요청을 처리 중입니다. 잠시 뒤 결과를 확인해 주세요.';
@@ -13546,14 +13550,12 @@ function openFundEditor(type, rowDataStr) {
     if (type === 'capital') {
         titleEl.innerText = '💰 출자금 입금 내역';
         titleEl.className = 'modal-title fw-bold text-success';
-        document.getElementById('fund-method-group').style.display = 'none';
         document.getElementById('fund-depositor-group').style.display = 'block';
 
         if (!rowDataStr) document.getElementById('fund-depositor').value = document.getElementById('md-name').value;
     } else {
         titleEl.innerText = '🎁 자산수증이익 내역';
         titleEl.className = 'modal-title fw-bold text-primary';
-        document.getElementById('fund-method-group').style.display = 'block';
         document.getElementById('fund-depositor-group').style.display = 'none';
         setMemberFundMethod('transfer');
     }
@@ -13951,14 +13953,11 @@ async function loadMemberCapital(uuid, textId) {
 // [최종] 자금 내역 삭제 함수
 async function deleteFundData() {
     const state=memberFundState;
-    if(state?.type==='donation' && getDonationNoteParts(state.source?.note).completed && activeNewCapitalEditor(state))
-        return myAlert('회계에서 기부금 전표 연동을 먼저 취소한 뒤 삭제해 주세요.','warning');
-    if(state?.type==='capital' && state.source?.status==='전표완료' && activeNewCapitalEditor(state))
-        return myAlert('회계에서 출자금 전표 연동을 먼저 취소한 뒤 삭제해 주세요.','warning');
     if(!activeNewCapitalEditor(state)||state.busy||state.uncertain||!ordinaryExistingFund(state)
         ||!state.existingReceipt||state.existingReceipt.read().entry||state.existingReceipt.read().blocked)return;
     const before=JSON.stringify(memberFundSnapshot());
-    myConfirm('이 내역을 삭제할까요?',async()=>{
+    const posted=state.type==='capital'?state.source?.status==='전표완료':getDonationNoteParts(state.source?.note).completed;
+    myConfirm(posted?'이 내역을 삭제할까요? 자동 생성된 전표도 함께 취소됩니다.':'이 내역을 삭제할까요?',async()=>{
         if(!activeNewCapitalEditor(state)||state.busy||state.existingReceipt.read().entry)return;
         if(before!==JSON.stringify(memberFundSnapshot()))return myAlert('작성 내용이 바뀌었습니다. 다시 확인해 주세요.','warning');
         return processExistingMemberFund(state,'delete',{});
@@ -18144,22 +18143,11 @@ async function downloadDividendTaxDateReviewCsv() {
 let g_donation_excel_data = [];
 let g_donation_batch_request_key = null;
 
-function getDonationMethodLabel(method) {
-    if (method === 'transfer') return '계좌이체';
-    if (method === 'cash') return '현금';
-    if (method === 'card') return '카드';
-    if (method === 'etc') return '기타';
-    return '계좌이체';
-}
 
 function normalizeDonationMethod(value) {
     const raw = String(value ?? '').trim().toLowerCase();
     if (!raw) return 'transfer';
-    if (['transfer', '계좌이체', '계좌', '이체', 'bank'].includes(raw)) return 'transfer';
-    if (['cash', '현금'].includes(raw)) return 'cash';
-    if (['card', '카드'].includes(raw)) return 'card';
-    if (['etc', '기타'].includes(raw)) return 'etc';
-    return 'transfer';
+    return ['transfer','계좌이체','계좌','이체','bank','통장입금','통장 입금','보통예금','무통장입금'].includes(raw) ? 'transfer' : null;
 }
 
 function normalizeDonationBatchRow(row) {
@@ -18178,11 +18166,13 @@ function normalizeDonationBatchRow(row) {
     const amountRaw = pick('금액', 'amount', 'Amount');
     const amountText = String(amountRaw ?? '').trim();
     const amount = Number(amountText.replace(/,/g, ''));
-    const amountError = !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.0+)?$/.test(amountText) || !Number.isFinite(amount) || amount <= 0
+    const amountError = !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.0+)?$/.test(amountText) || !Number.isSafeInteger(amount) || amount <= 0
         ? '금액은 1원 이상의 정수로 입력해 주세요.'
         : !Number.isSafeInteger(amount) ? '금액이 입력 가능한 범위를 넘었습니다.' : '';
     const donationDate = normalizeMemberImportDate(pick('날짜', '기부일', '입금일', 'donation_date', 'date')) || '';
-    const method = normalizeDonationMethod(pick('수단', '입금방식', '방식', 'method', 'type'));
+    const method = Object.entries(row).every(([key,value])=>
+        !/^(수단|입금방식|입금수단|방식|method|type)(?:_\d+)?$/i.test(key.replace(/\s/g,'')) || normalizeDonationMethod(value))
+        ? 'transfer' : null;
     const note = String(pick('비고', '메모', '사유', 'note', 'remark') || '').trim();
 
     return { memberId, amount, amountText, amountError, donationDate, method, note };
@@ -18213,7 +18203,7 @@ async function submitDonationGrant() {
     if (!document.getElementById('dn-amount').reportValidity()) return;
     const amount = Number(ERPNumberInput.raw(document.getElementById('dn-amount').value));
     const donationDate = document.getElementById('dn-date').value;
-    const method = normalizeDonationMethod(document.getElementById('dn-method').value);
+    const method = 'transfer';
     const note = document.getElementById('dn-note').value.trim();
 
     if (!memberId) return myAlert('대상 조합원을 선택해주세요.', 'warning');
@@ -18269,9 +18259,8 @@ async function submitDonationGrant() {
 async function downloadDonationTemplate() {
     if (!(await ensureAdminMemberSpreadsheetReady())) return;
     const wsData = [
-        ['조합원ID', '금액', '날짜', '수단', '비고'],
-        ['2024-001', '100000', '2026-03-23', '계좌이체', '운영기금 후원'],
-        ['2024-002', '50000', '2026-03-23', '현금', '행사 모금']
+        ['조합원ID', '금액', '날짜', '비고'],
+        ['2024-001', '100000', '2026-03-23', '운영기금 후원']
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     const wb = XLSX.utils.book_new();
@@ -18346,7 +18335,8 @@ function renderDonationBatchPreview() {
             tdDate.textContent = parsed.donationDate || '-';
             tdAmt.textContent = parsed.amountError ? `${parsed.amountText || '빈칸'} (잘못된 금액)` : parsed.amount.toLocaleString();
             if (parsed.amountError) {tdAmt.classList.add('text-danger');tdAmt.title=parsed.amountError;}
-            tdMethod.textContent = getDonationMethodLabel(parsed.method);
+            tdMethod.textContent = parsed.method ? '통장 입금' : '입금 수단 확인';
+            if (!parsed.method) tdMethod.classList.add('text-danger');
             tdNote.textContent = parsed.note || '-';
 
             tr.appendChild(tdId);
@@ -18357,9 +18347,14 @@ function renderDonationBatchPreview() {
             tbody.appendChild(tr);
         });
 
-    const invalidAmounts = state.rows.flatMap((row,index) => normalizeDonationBatchRow(row).amountError ? [index+2] : []);
-    document.getElementById('don-excel-count').textContent=`총 ${state.rows.length}건` + (invalidAmounts.length
-        ? ` · 잘못된 금액 ${invalidAmounts.length}건: 엑셀 ${invalidAmounts.slice(0,10).join(', ')}행${invalidAmounts.length>10?' 외':''}` : '');
+    const invalidAmounts = [], invalidMethods = [];
+    state.rows.forEach((row,index)=>{
+        const parsed=normalizeDonationBatchRow(row);
+        if(parsed.amountError) invalidAmounts.push(index+2);
+        if(!parsed.method) invalidMethods.push(index+2);
+    });
+    const problem=(rows,reason)=>rows.length ? ` · ${reason} ${rows.length}건: 엑셀 ${rows.slice(0,10).join(', ')}행${rows.length>10?' 외':''}` : '';
+    document.getElementById('don-excel-count').textContent=`총 ${state.rows.length}건` + problem(invalidAmounts,'잘못된 금액') + problem(invalidMethods,'통장 입금 외 제외');
     document.getElementById('don-excel-preview').style.display=state.rows.length?'block':'none';
     syncDonationBatchUi();
 }
@@ -18375,7 +18370,7 @@ async function submitDonationBatch() {
         const payload = [];
         state.rows.forEach((row, index) => {
             const parsed = normalizeDonationBatchRow(row);
-            if (!parsed.memberId || !parsed.donationDate || parsed.amountError) {
+            if (!parsed.memberId || !parsed.donationDate || parsed.amountError || !parsed.method) {
                 invalidCount++;
                 return;
             }

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.293 | 지급 당시 공제 기준 예수금 분류 -->
+<!-- Version: v1.0.294 | 출자금·기부금 미연동 및 정정 대상 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.293 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.294 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -1023,13 +1023,13 @@
             </div>
           <div id="accCapital" hidden class="card p-3 border-start border-5 border-success bg-light">
              <div class="d-flex justify-content-between align-items-center">
-               <div><h6 class="fw-bold mb-1">출자금 연동 <span id="accCapitalCount"></span></h6><small class="text-muted">신규 입금 내역 전표 처리</small></div>
+               <div><h6 class="fw-bold mb-1">출자금 연동 <span id="accCapitalCount"></span></h6><small class="text-muted">미연동 입금·정정 내역 처리</small></div>
                <div class="d-flex flex-wrap gap-2"><button class="btn btn-success btn-sm text-white" onclick="confirmSync('capital')">실행</button></div>
              </div>
           </div>
           <div id="accDonation" hidden class="card p-3 border-start border-5 bg-light erp-sync-donation-card">
              <div class="d-flex justify-content-between align-items-center">
-               <div><h6 class="fw-bold mb-1">기부금 연동 <span id="accDonationCount"></span></h6><small class="text-muted">기부금 입금 내역 전표 처리</small></div>
+               <div><h6 class="fw-bold mb-1">기부금 연동 <span id="accDonationCount"></span></h6><small class="text-muted">미연동 입금·정정 내역 처리</small></div>
                <button class="btn btn-sm text-white erp-sync-donation-btn" onclick="confirmSync('donation')">실행</button>
              </div>
           </div>
