@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.248
+Version: v1.0.249
 Change: 2026-12-31 - 전원 확정 시 급여 회계 반영·미지급 정정 및 지급 상태.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
@@ -18,7 +18,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.248 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.249 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -964,8 +964,8 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
                   <th>성명</th>
                   <th>매칭 결과</th>
                   <th>지급총액</th>
-                  <th>공제총액</th>
-                  <th>실지급액</th>
+                  <th>공제총액<br><small>두루누리 반영 전</small></th>
+                  <th>실지급액<br><small>두루누리 반영 전</small></th>
                   <th>메모</th>
                 </tr>
               </thead>
@@ -2209,8 +2209,8 @@ const HR_APPROVAL_DEFAULT_MIDDLE_APPROVER_KEY = 'approval_default_middle_approve
 const HR_APPROVAL_DEFAULT_FINAL_APPROVER_KEY = 'approval_default_final_approver_emp_id';
 const HR_PAYROLL_IMPORT_MAPPING_KEY = 'hr_payroll_import_mapping_json';
 const HR_PAYROLL_IMPORT_FIELD_DEFS = Object.freeze([
-    { key: 'emp_id', label: '사번', help: '직원 자동매칭용입니다. 성명보다 우선 사용합니다.' },
-    { key: 'emp_name', label: '성명', help: '이름 검증용입니다. 숫자 포함 여부도 함께 점검합니다.' },
+    { key: 'emp_id', label: '사번', help: '성명도 입력하면 둘 다 일치해야 합니다.' },
+    { key: 'emp_name', label: '성명', help: '사번이 없으면 동명이인이 없는 경우에만 연결합니다.' },
     { key: 'work_description', label: '종사업무', help: '선택 항목입니다. 미지정 시 기존값 또는 빈 값 유지.' },
     { key: 'work_days', label: '근로일수', help: '선택 항목입니다. 숫자만 허용합니다.' },
     { key: 'work_hours', label: '근로시간', help: '선택 항목입니다. 숫자만 허용합니다.' },
@@ -3951,7 +3951,7 @@ const employeeFeatureAssets = (() => {
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
         CoopLeaveCalendar:'/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d',
         ContractPayroll:'contract_payroll_v3.js',
-        PayrollImportGuard:'payroll_import_guard_v3.js?v=cf-8cd5012ed127669192113c61e0643c1a',
+        PayrollImportGuard:'payroll_import_guard_v4.js?v=cf-f4d9f65accadb49c09b67d5404bc193f',
         ErpWorkflowAssets:'workflow_assets_print_v1.js',
         HrInsuranceStatus:'hr_insurance_status.js?v=1.0.1',
         CoopCompanySealUpload:'/shared/company_seal_upload.js?v=20261009-17',
@@ -3997,7 +3997,7 @@ const employeeFeatureAssets = (() => {
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
-                PayrollImportGuard:'sha384-ykgX5vYlwruR4bAZ4g02IRXnNyXhqDkzRUa4tPtcwdVCPYtUTOf7rdt/eFFbkxew',
+                PayrollImportGuard:'sha384-2nCroQvzBeIhQ1HOpcTMCUtwCRG/7WD3gJEnptAmeTrTyLF81v2BAQJdlDcfmI2u',
                 ErpWorkflowAssets:'sha384-Y1ouImMNdgejf/IoEufA9cl7zESy2MnClk81r+cNhtZG4JnjQq3QW7DEgdM5BI6U',
                 CoopCompanySealUpload:'sha384-3/E/tRdpidaFjxEd0SRgmXkTpWV9ogIl+rZrhWlkDP3gzZsNhykcXCsSBXUq2Icl',
                 CoopPhotoInput:'sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1',
@@ -5280,13 +5280,14 @@ function handlePayrollImportMappingChange(selectEl) {
     rebuildPayrollImportPreview();
 } // End of handlePayrollImportMappingChange
 
-function parsePayrollImportNumber(value) {
-    if (value === null || value === undefined) return null;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN;
-    const raw = String(value || '').trim().replace(/,/g, '').replace(/원/g, '').replace(/\s+/g, '');
-    if (!raw) return null;
-    if (!/^[-+]?\d+(\.\d+)?$/.test(raw)) return Number.NaN;
-    return Number(raw);
+function parsePayrollImportNumber(value, work = false) {
+    if (value == null || (typeof value === 'string' && !value.trim())) return null;
+    if (typeof value !== 'string' && typeof value !== 'number') return Number.NaN;
+    const raw = String(value).trim();
+    const match = raw.match(/^([+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?)(\s*원)?$/);
+    if (!match || (work && match[2])) return Number.NaN;
+    const n = Number(match[1].replace(/,/g, ''));
+    return (work ? Number.isFinite(n) && n >= 0 : Number.isSafeInteger(n)) ? n : Number.NaN;
 } // End of parsePayrollImportNumber
 
 function getPayrollImportRawCellValue(row, mapping, fieldKey) {
@@ -5315,28 +5316,22 @@ function buildPayrollImportEmployeeIndexes() {
 } // End of buildPayrollImportEmployeeIndexes
 
 function resolvePayrollImportEmployee(row, mapping, employeeIndexes) {
-    const rawEmpId = String(getPayrollImportRawCellValue(row, mapping, 'emp_id') || '').trim();
-    const rawName = String(getPayrollImportRawCellValue(row, mapping, 'emp_name') || '').trim();
-    let matched = null;
-    let matchSource = '';
-
+    const rawEmpId = String(getPayrollImportRawCellValue(row, mapping, 'emp_id') ?? '').trim();
+    const rawName = String(getPayrollImportRawCellValue(row, mapping, 'emp_name') ?? '').trim();
+    const result = {rawEmpId, rawName, matched:null, matchSource:''};
     if (rawEmpId) {
-        matched = employeeIndexes.byEmpId.get(rawEmpId) || employeeIndexes.byDisplayNo.get(rawEmpId) || null;
-        if (matched) matchSource = '사번';
+        const id = employeeIndexes.byEmpId.get(rawEmpId);
+        const display = employeeIndexes.byDisplayNo.get(rawEmpId.replace(/^0+(?=\d+$)/,''));
+        if (id && display && id !== display) return {...result, error:'사번이 두 직원과 일치합니다.'};
+        const matched = id || display;
+        if (!matched) return {...result, error:'등록된 사번을 확인해 주세요.'};
+        if (rawName && String(matched.emp_name || '').trim() !== rawName)
+            return {...result, error:'사번과 성명이 일치하지 않습니다.'};
+        return {...result, matched, matchSource:'사번'};
     }
-    if (!matched && rawName) {
-        const bucket = employeeIndexes.byName.get(rawName) || [];
-        if (bucket.length === 1) {
-            matched = bucket[0];
-            matchSource = '이름';
-        }
-    }
-    return {
-        rawEmpId,
-        rawName,
-        matched,
-        matchSource
-    };
+    const bucket = employeeIndexes.byName.get(rawName) || [];
+    if (bucket.length > 1) return {...result, error:'동명이인은 사번이 필요합니다.'};
+    return bucket.length ? {...result, matched:bucket[0], matchSource:'이름'} : result;
 } // End of resolvePayrollImportEmployee
 
 function buildPayrollImportStatusPill(type, label) {
@@ -5348,15 +5343,20 @@ function buildPayrollImportPreviewRows() {
     if (!payrollImportState || !Array.isArray(payrollImportState.rows)) return [];
     const mapping = payrollImportState.mapping || {};
     const employeeIndexes = buildPayrollImportEmployeeIndexes();
+    const selected = HR_PAYROLL_IMPORT_FIELD_DEFS.map(f => mapping[f.key]).filter(Boolean);
+    const repeated = selected.find((h,i) => selected.indexOf(h) !== i);
     const previewRows = payrollImportState.rows.map((row, index) => {
         const resolvedEmployee = resolvePayrollImportEmployee(row, mapping, employeeIndexes);
         const warnings = [];
         const errors = [];
+        if (repeated) errors.push('같은 칼럼을 중복 사용했습니다: ' + repeated);
+        const badFormula = payrollImportState.formulaErrors?.[index]?.find(h => selected.includes(h));
+        if (badFormula) errors.push(badFormula + '의 수식 결과를 확인해 주세요.');
 
         if (!resolvedEmployee.rawEmpId && !resolvedEmployee.rawName) {
             errors.push('사번 또는 성명 칼럼 매핑이 필요합니다.');
         } else if (!resolvedEmployee.matched) {
-            errors.push('직원을 자동 매칭하지 못했습니다.');
+            errors.push(resolvedEmployee.error || '직원을 자동 매칭하지 못했습니다.');
         }
 
         if (resolvedEmployee.rawName && /\d/.test(resolvedEmployee.rawName)) {
@@ -5371,12 +5371,13 @@ function buildPayrollImportPreviewRows() {
 
         numericKeys.forEach((fieldKey) => {
             const rawValue = getPayrollImportRawCellValue(row, mapping, fieldKey);
-            const parsed = parsePayrollImportNumber(rawValue);
+            const work = fieldKey === 'work_days' || fieldKey === 'work_hours';
+            const parsed = parsePayrollImportNumber(rawValue,work);
             parsedNumeric[fieldKey] = parsed;
-            if (String(rawValue || '').trim()) hasAnyMoneyInput = true;
-            if (Number.isNaN(parsed)) {
+            if (!work && parsed !== null) hasAnyMoneyInput = true;
+            if (Number.isNaN(parsed) || (parsed < 0 && !['ded_income','ded_local'].includes(fieldKey))) {
                 const fieldDef = getPayrollImportFieldDef(fieldKey);
-                errors.push(`${fieldDef?.label || fieldKey} 값이 숫자가 아닙니다.`);
+                errors.push(`${fieldDef?.label || fieldKey} 값을 확인해 주세요.`);
             }
         });
 
@@ -5384,71 +5385,16 @@ function buildPayrollImportPreviewRows() {
             errors.push('급여 금액 칼럼이 비어 있습니다.');
         }
 
-        const payMeal = Number.isFinite(parsedNumeric.pay_meal) ? Math.round(parsedNumeric.pay_meal) : 0;
-        const payCar = Number.isFinite(parsedNumeric.pay_car) ? Math.round(parsedNumeric.pay_car) : 0;
-        const payChild = Number.isFinite(parsedNumeric.pay_child) ? Math.round(parsedNumeric.pay_child) : 0;
-        const payBonus = Number.isFinite(parsedNumeric.pay_bonus) ? Math.round(parsedNumeric.pay_bonus) : 0;
-        let payTotal = Number.isFinite(parsedNumeric.pay_total) ? Math.round(parsedNumeric.pay_total) : null;
-        let payBasic = Number.isFinite(parsedNumeric.pay_basic) ? Math.round(parsedNumeric.pay_basic) : null;
-        if (payTotal === null && payBasic !== null) payTotal = payBasic + payMeal + payCar + payChild + payBonus;
-        if (payBasic === null && payTotal !== null) payBasic = Math.max(0, payTotal - payMeal - payCar - payChild - payBonus);
-
-        const dedPension = Number.isFinite(parsedNumeric.ded_pension) ? Math.round(parsedNumeric.ded_pension) : 0;
-        const dedHealth = Number.isFinite(parsedNumeric.ded_health) ? Math.round(parsedNumeric.ded_health) : 0;
-        const dedCare = Number.isFinite(parsedNumeric.ded_care) ? Math.round(parsedNumeric.ded_care) : 0;
-        const dedEmploy = Number.isFinite(parsedNumeric.ded_employ) ? Math.round(parsedNumeric.ded_employ) : 0;
-        const dedIncome = Number.isFinite(parsedNumeric.ded_income) ? Math.round(parsedNumeric.ded_income) : 0;
-        const dedLocal = Number.isFinite(parsedNumeric.ded_local) ? Math.round(parsedNumeric.ded_local) : 0;
-        const dedAdvance = Number.isFinite(parsedNumeric.ded_advance) ? Math.round(parsedNumeric.ded_advance) : 0;
-        const dedCapital = Number.isFinite(parsedNumeric.ded_capital) ? Math.round(parsedNumeric.ded_capital) : 0;
-        let dedTotal = Number.isFinite(parsedNumeric.ded_total)
-            ? Math.round(parsedNumeric.ded_total)
-            : (dedPension + dedHealth + dedCare + dedEmploy + dedIncome + dedLocal + dedAdvance + dedCapital);
-        let netPay = Number.isFinite(parsedNumeric.net_pay)
-            ? Math.round(parsedNumeric.net_pay)
-            : ((payTotal || 0) - dedTotal);
-
-        if (payTotal === null && netPay === null) {
-            errors.push('지급총액 또는 실지급액이 필요합니다.');
-        }
-
-        if (payTotal !== null && dedTotal !== null && netPay !== null) {
-            const derivedNet = payTotal - dedTotal;
-            if (Math.abs(derivedNet - netPay) > 1) {
-                warnings.push('지급총액-공제총액과 실지급액이 일치하지 않습니다.');
-            }
-        }
-
         return {
-            rowNumber: index + 2,
+            rowNumber: payrollImportState.rowNumbers?.[index] ?? index + 2,
             raw: row,
-            providedFields: numericKeys.filter(key => {
-                const value = getPayrollImportRawCellValue(row, mapping, key);
-                return value !== null && value !== undefined && String(value).trim() !== '';
-            }),
+            providedFields: numericKeys.filter(key => parsedNumeric[key] !== null),
             resolvedEmployee,
             warnings,
             errors,
             mappedValues: {
-                work_description: String(getPayrollImportRawCellValue(row, mapping, 'work_description') || '').trim(),
-                work_days: Number.isFinite(parsedNumeric.work_days) ? parsedNumeric.work_days : null,
-                work_hours: Number.isFinite(parsedNumeric.work_hours) ? parsedNumeric.work_hours : null,
-                pay_basic: payBasic,
-                pay_meal: payMeal,
-                pay_car: payCar,
-                pay_child: payChild,
-                pay_bonus: payBonus,
-                pay_total: payTotal,
-                ded_pension: dedPension,
-                ded_health: dedHealth,
-                ded_care: dedCare,
-                ded_employ: dedEmploy,
-                ded_income: dedIncome,
-                ded_local: dedLocal,
-                ded_advance: dedAdvance,
-                ded_capital: dedCapital,
-                ded_total: dedTotal,
-                net_pay: netPay
+                ...parsedNumeric,
+                work_description: String(getPayrollImportRawCellValue(row, mapping, 'work_description') || '').trim()
             }
         };
     });
@@ -5472,18 +5418,21 @@ function buildPayrollImportPreviewRows() {
 function rebuildPayrollImportPreview() {
     if (!payrollImportState) return;
     payrollImportState.previewRows = buildPayrollImportPreviewRows();
-    renderPayrollImportPreview();
     void getPayrollImportBatchController().prepare();
 } // End of rebuildPayrollImportPreview
 
-function renderPayrollImportPreview() {
+function renderPayrollImportPreview(checked = []) {
     const wrap = document.getElementById('payrollImportValidationWrap');
     const body = document.getElementById('payrollImportPreviewBody');
     const listWrap = document.getElementById('payrollImportValidationListWrap');
     const listEl = document.getElementById('payrollImportValidationList');
     if (!wrap || !body || !listWrap || !listEl) return;
 
-    const previewRows = Array.isArray(payrollImportState?.previewRows) ? payrollImportState.previewRows : [];
+    const previewRows = (payrollImportState?.previewRows || []).map((row,i) => {
+        const item = checked[i];
+        return {...row, amounts:item?.values, errors:item?.error ? [...row.errors,item.error] : row.errors,
+            warnings:item?.note ? [...row.warnings,item.note] : row.warnings};
+    });
     if (previewRows.length === 0) {
         resetPayrollImportValidationUi();
         return;
@@ -5505,6 +5454,8 @@ function renderPayrollImportPreview() {
     }
     if (errorCount > 0) {
         validationMessages.push('오류가 있는 행은 수정 전까지 저장할 수 없습니다.');
+    } else if (!checked.length) {
+        validationMessages.push('급여·계약 확인 전입니다.');
     } else if (warningCount > 0) {
         validationMessages.push('엑셀의 검토 항목을 확인해 주세요. 아래 급여·계약 검사도 마쳐야 반영할 수 있습니다.');
     } else {
@@ -5513,8 +5464,8 @@ function renderPayrollImportPreview() {
     document.getElementById('payrollImportValidationMessage').textContent = validationMessages.join(' ');
 
     const uniqueNotes = Array.from(new Set(previewRows.flatMap((row) => [
-        ...row.errors.map((item) => `오류: ${item}`),
-        ...row.warnings.map((item) => `검토: ${item}`)
+        ...row.errors.map((item) => `${row.rowNumber}행 오류: ${item}`),
+        ...row.warnings.map((item) => `${row.rowNumber}행 검토: ${item}`)
     ]))).slice(0, 8);
     listEl.innerHTML = uniqueNotes.map((note) => `<li>${escapeHtml(note)}</li>`).join('');
     listWrap.classList.toggle('d-none', uniqueNotes.length === 0);
@@ -5523,7 +5474,7 @@ function renderPayrollImportPreview() {
         const employee = row.resolvedEmployee.matched;
         const statusHtml = row.errors.length > 0
             ? buildPayrollImportStatusPill('error', '오류')
-            : (row.warnings.length > 0 ? buildPayrollImportStatusPill('warn', '검토') : buildPayrollImportStatusPill('ok', '정상'));
+            : (row.warnings.length > 0 ? buildPayrollImportStatusPill('warn', '검토') : buildPayrollImportStatusPill('ok', row.amounts ? '정상' : '확인 전'));
         const notes = [...row.errors, ...row.warnings].join(' / ');
         return `<tr>
             <td>${row.rowNumber}</td>
@@ -5531,9 +5482,9 @@ function renderPayrollImportPreview() {
             <td>${escapeHtml(row.resolvedEmployee.rawEmpId || '-')}</td>
             <td>${escapeHtml(row.resolvedEmployee.rawName || '-')}</td>
             <td>${escapeHtml(employee ? `${getEmployeeDisplayNoValue(employee)} / ${employee.emp_name} (${row.resolvedEmployee.matchSource})` : '매칭 실패')}</td>
-            <td class="text-end">${Number(row.mappedValues.pay_total || 0).toLocaleString()}</td>
-            <td class="text-end">${Number(row.mappedValues.ded_total || 0).toLocaleString()}</td>
-            <td class="text-end">${Number(row.mappedValues.net_pay || 0).toLocaleString()}</td>
+            <td class="text-end">${row.amounts ? row.amounts.pay_total.toLocaleString('ko-KR') : '—'}</td>
+            <td class="text-end">${row.amounts ? row.amounts.ded_total.toLocaleString('ko-KR') : '—'}</td>
+            <td class="text-end">${row.amounts ? row.amounts.net_pay.toLocaleString('ko-KR') : '—'}</td>
             <td class="small text-muted">${escapeHtml(notes || '-')}</td>
         </tr>`;
     }).join('');
@@ -5544,6 +5495,7 @@ function renderPayrollImportPreview() {
 
 async function handlePayrollImportFileChange(input) {
     getPayrollImportBatchController().clear();
+    payrollImportState = null;
     const file = input?.files?.[0];
     const request = ++payrollImportFileSequence;
     const owner = myInfo;
@@ -5553,21 +5505,30 @@ async function handlePayrollImportFileChange(input) {
     resetPayrollImportValidationUi();
     const mappingWrap = document.getElementById('payrollImportMappingWrap');
     const mappingBody = document.getElementById('payrollImportMappingBody');
+    if (mappingWrap) mappingWrap.classList.add('d-none');
+    if (mappingBody) mappingBody.replaceChildren();
+    setPayrollImportStatus('엑셀 파일 확인 중…', '', '');
     if (!file) {
-        if (mappingWrap) mappingWrap.classList.add('d-none');
-        if (mappingBody) mappingBody.innerHTML = '';
         setPayrollImportStatus('엑셀 파일을 선택해 주세요.', '저장된 매핑이 있으면 자동으로 재사용하고, 처음 보는 양식이면 헤더를 기준으로 자동매칭을 시도합니다.', '');
         return;
     }
     try {
         await loadEmployeeWorkflowAsset('spreadsheet');
     } catch (_) {
-        if (isCurrent()) showAlert('엑셀 도구를 불러오지 못했습니다. 파일을 다시 선택해 주세요. 입력한 내용은 유지됩니다.');
+        if (isCurrent()) {
+            resetPayrollImportState({keepMonth:true});
+            showAlert('엑셀 도구를 불러오지 못했습니다. 파일을 다시 선택해 주세요.');
+        }
         return;
     }
     if (!isCurrent()) return;
 
     const reader = new FileReader();
+    reader.onerror = () => {
+        if (!isCurrent()) return;
+        resetPayrollImportState({keepMonth:true});
+        showAlert('엑셀 파일을 읽지 못했습니다. 파일을 다시 선택해 주세요.');
+    };
     reader.onload = function onloadExcel(event) {
         if (!isCurrent()) return;
         try {
@@ -5575,8 +5536,12 @@ async function handlePayrollImportFileChange(input) {
             const workbook = XLSX.read(data, { type: 'array' });
             const sheetName = workbook.SheetNames[0];
             const sheet = workbook.Sheets[sheetName];
-            const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: false });
-            const headers = Array.isArray(rows[0]) ? rows[0].map((value) => String(value || '').trim()) : [];
+            // Keep worksheet coordinates even when there are blank rows. Error
+            // cells and formulas without a cached value are not empty overrides.
+            const rows = XLSX.utils.sheet_to_json(sheet,{header:'A',defval:'',blankrows:false});
+            const headerRow = rows.shift() || {};
+            const columns = Object.keys(headerRow);
+            const headers = columns.map(col => String(headerRow[col] ?? '').trim());
             const nonEmptyHeaders = headers.filter(Boolean);
             if (nonEmptyHeaders.length === 0) {
                 throw new Error('첫 번째 행에서 칼럼 제목을 찾지 못했습니다.');
@@ -5587,16 +5552,24 @@ async function handlePayrollImportFileChange(input) {
                 throw new Error('중복된 칼럼 제목이 있습니다. 헤더를 정리한 뒤 다시 업로드해주세요.');
             }
 
-            const rowObjects = rows.slice(1)
-                .map((row) => {
-                    const obj = {};
-                    headers.forEach((header, idx) => {
-                        if (!header) return;
-                        obj[header] = row[idx];
-                    });
-                    return obj;
-                })
-                .filter((row) => Object.values(row).some((value) => String(value || '').trim() !== ''));
+            const rowObjects = [], rowNumbers = [], formulaErrors = [];
+            for (const row of rows) {
+                const invalid = [];
+                const obj = Object.create(null);
+                const line = row.__rowNum__ + 1;
+                headers.forEach((header, idx) => {
+                    if (!header) return;
+                    const col = columns[idx], cell = sheet[col + line];
+                    if (cell?.t === 'e' || (cell?.f && cell.v == null))
+                        invalid.push(header);
+                    obj[header] = row[col];
+                });
+                if (!invalid.length && !Object.values(obj).some(v => String(v ?? '').trim())) continue;
+                formulaErrors.push(invalid);
+                rowObjects.push(obj);
+                rowNumbers.push(line);
+            }
+            if (!rowObjects.length) throw new Error('급여 자료가 없습니다.');
 
             const headerSignature = buildPayrollImportHeaderSignature(headers);
             const savedMapping = getPayrollImportSavedMapping();
@@ -5604,13 +5577,16 @@ async function handlePayrollImportFileChange(input) {
                 && savedMapping.headerSignature
                 && savedMapping.headerSignature === headerSignature;
 
+            const byHeader = new Map(headers.filter(Boolean).map(h => [normalizePayrollImportHeader(h),h]));
+            const restored = canReuseSavedMapping && Object.fromEntries(Object.entries(savedMapping.mappings)
+                .map(([field,h]) => [field,h ? byHeader.get(normalizePayrollImportHeader(h)) || '' : '']));
             payrollImportState = {
                 fileName: String(file.name || '').trim(),
                 sheetName: String(sheetName || '').trim(),
                 headers,
-                rows: rowObjects,
+                rows: rowObjects, rowNumbers, formulaErrors,
                 headerSignature,
-                mapping: canReuseSavedMapping ? { ...savedMapping.mappings } : autoMatchPayrollImportHeaders(headers),
+                mapping: canReuseSavedMapping ? restored : autoMatchPayrollImportHeaders(headers),
                 savedMappingMatched: !!canReuseSavedMapping,
                 previewRows: [],
                 validationMessages: []
@@ -5669,6 +5645,7 @@ function getPayrollImportBatchController() {
             && !window.frameElement?.hidden && !document.getElementById('hrPageShell')?.classList.contains('hidden'),
         modal: () => document.getElementById('payrollImportModal'),
         button: () => document.getElementById('btnApplyPayrollImport'),
+        preview: renderPayrollImportPreview,
         reviewRoot: () => document.getElementById('payrollImportContractReview'),
         renderContract: (root,basis) => ContractPayroll.render(root,basis,false),
         alert: showAlert,
