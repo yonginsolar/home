@@ -424,6 +424,10 @@
       }
       function historyItem(row){
         const item=el('li',null,'list-group-item small');
+        if(row.referral_review){
+          const note=row.referral_review==='approval'?'가입 승인 취소':'최초 출자금 납입 기준 미충족';
+          item.append(el('div','정정 필요 · '+note,'text-danger fw-semibold mb-1'));
+        }
         item.append(historyLine(row,person(row),(entry,record)=>{
           const trigger=button('차감 취소',()=>{
             if(busy||!item.isConnected)return;
@@ -983,5 +987,5 @@
     }
     return Object.freeze({enter,leave});
   }
-  root.HwaseongActivityPoints=Object.freeze({version:'9.0.2',mount,clearPendingForOtherOwners});
+  root.HwaseongActivityPoints=Object.freeze({version:'9.0.3',mount,clearPendingForOtherOwners});
 })(window);

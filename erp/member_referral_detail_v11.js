@@ -50,7 +50,7 @@
      if(!live(x))return;
      const wait=getWaiting(x), editing=!!x.edit;
      form.hidden=!editing;
-     pressed.hidden=editing||!x.data||!!wait||!!x.stale;
+     pressed.hidden=editing||!x.data||x.data.referral_locked===true||!!wait||!!x.stale;
      recover.hidden=!wait;recover.disabled=!!wait?.running||!!x.check;
      confirm.disabled=!editing||!x.edit.length&&!x.data?.multiple||!!wait||!!x.stale||
        x.edit.map(p=>p.id).sort().join()===x.data?.incoming.map(p=>p.id).sort().join();
@@ -105,7 +105,7 @@
        if(!append){
          x.data=v;x.stale=false;x.saved=false;x.ids.clear();
          fill(get('incoming'),v.incoming);
-         get('raw').textContent=v.raw_name&&!v.incoming.length?'기존 입력: '+v.raw_name:'';
+         get('raw').textContent=[v.raw_name&&!v.incoming.length?'기존 입력: '+v.raw_name:'',v.referral_locked?'승인 후 추천인 변경 불가':'',v.referral_review?'추천 포인트 정정 필요':''].filter(Boolean).join(' · ');
          const points=score(v.score_units);
          get('summary').textContent='가입 승인 '+v.approved_count.toLocaleString('ko-KR')+'명'+(points?' · 추천 점수 '+points+'점':'');
        }
@@ -136,7 +136,7 @@
      controls(x);if(restore&&!pressed.hidden)pressed.focus({preventScroll:true});
    }
    pressed.onclick=()=>{
-     const x=active;if(!live(x)||!x.data||getWaiting(x))return;
+     const x=active;if(!live(x)||!x.data||x.data.referral_locked===true||getWaiting(x))return;
      x.edit=x.data.incoming.slice();
      keyword.value=x.edit.length?'':x.data.raw_name||'';renderChosen(x);keyword.focus();
    };
@@ -178,7 +178,7 @@
        setWaiting(x,known?null:{request});
        if(!live(x))return;
        if(denied(e)){clear();return;}
-       if(e?.code==='PT409'){invalidate(x);readAgain.hidden=false;say('다른 곳에서 연결이 바뀌었어요. 다시 확인해 주세요.');}
+       if(e?.code==='PT409'){invalidate(x);readAgain.hidden=false;say(e.message==='REFERRAL_APPROVAL_LOCKED'?'이미 가입이 승인되어 추천인을 변경할 수 없어요.':'다른 곳에서 연결이 바뀌었어요. 다시 확인해 주세요.');}
        else if(e?.code==='22023')say('선택한 조합원의 상태를 확인하고 다시 검색해 주세요.');
        else say('저장 결과를 확인해 주세요.');
      }finally{
@@ -219,5 +219,5 @@
    };
    return Object.freeze({enter,clear});
  }
- root.MemberReferralDetail=Object.freeze({version:'1.1.0',mount,score});
+ root.MemberReferralDetail=Object.freeze({version:'1.1.1',mount,score});
 })(window);

@@ -37,9 +37,9 @@
     const badgeRuleEditor=Object.freeze({src:new URL('admin_badge_rule_editor_v163.js?v=cf-c4296523fa677fb6bccbc7365b87429a',document.baseURI).href,integrity:'sha384-IjxlBk2AoMcxxp4ZzzpVM1YG1EiuHvaz5S08ffI8YBKezpWb6Wk3GFX0owFp89aK'});
     const badgeSeriesEditor=Object.freeze({src:new URL('admin_badge_series_group_editor_v132.js?v=cf-2545d40be97aa4978046b8a5bb2e71d9',document.baseURI).href,integrity:'sha384-rqCnsZ1B1w1NsDVR5tGyKTl76yLNXJfAFAPLKX9ETN4ullA4hByeZGvlucN+Ilev'});
     const badgeSuggestions=Object.freeze({src:new URL('admin_badge_suggestions_v100.js?v=1.0.0',document.baseURI).href,integrity:'sha384-D8Yb9XVh+9t1u8KSAbL+LLwrpV0O33GyP7m900fkHqxgMDQx/96eralOi3EQrXSI'});
-    const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=cf-246bdde5118c8b4dbc12256d436bde77',document.baseURI).href,integrity:'sha384-EbXOtR5ZNUNfKEv7NDNqJlQS1J0EWX0cLWpyV+xndeEmwi7UxJ0IkX2YQ763h3Ae'});
-    const hcrecReferral=Object.freeze({src:new URL('member_referral_workspace_platform_v1.js?v=cf-9d085408bd2696b5158405e72f2b3cd6',document.baseURI).href,
-        integrity:'sha384-7m1k23m6irx2N8i2rn0d2FFjJx7IaGJKBkzTZ/5Wlv1ZRJXya/FZv+LNrKwA7FOQ'});
+    const referralDetail=Object.freeze({src:new URL('member_referral_detail_v11.js?v=cf-70ca61bf8139da9224374dcad1063056',document.baseURI).href,integrity:'sha384-lwwZ3pW0EHpx0mGkvYc16xBPmC4lKVpa6i0ItDWNUXztdtHzoWk9XVRiNPSZAem/'});
+    const hcrecReferral=Object.freeze({src:new URL('member_referral_workspace_platform_v1.js?v=cf-70b847779833f454cc9b23ac84384a24',document.baseURI).href,
+        integrity:'sha384-DqsbPX+yp07q6MPSaHTfmq+Va9i2Drb6RciwUH7317Q4yWzyWOGwYPuR0UAxtu/j'});
     const siteAssets = Object.freeze([
         Object.freeze({src: new URL('site_editor_patch_v3.js?v=cf-a2cccbfd2ec9a246aa137fd191861e4', document.baseURI).href, integrity: 'sha384-0UcvW+tFN7C/w613mCS7YXk6sNEJWnWrsGFjnkWe0GD8Zz8Oifa9Cdty99xBQGQi', ready: () => root.CoopSiteEditPatch?.version === '1.1.0'}),
         Object.freeze({src: new URL('site_editor_drafts.js?v=1.1.0', document.baseURI).href, integrity: 'sha384-avf0MN4qCGjirM7RyH6TywwTUqp333nFCV4SsJFyRtaeRmmQKwtJzU7csLBKgFJ+', ready: () => typeof root.SiteEditorDrafts?.create === 'function'}),
@@ -251,17 +251,17 @@
     async function ensureBadgeRuleEditor(){await ensureAsset('BADGE_RULE_EDITOR',badgeRuleEditor,()=>root.AdminBadgeRuleEditor?.version==='1.6.1');return root.AdminBadgeRuleEditor;}
     async function ensureBadgeSuggestions(){await ensureAsset('BADGE_SUGGESTIONS',badgeSuggestions,()=>root.AdminBadgeSuggestions?.version==='1.0.0');return root.AdminBadgeSuggestions;}
     async function ensureBadgeSeriesEditor(){await ensureAsset('BADGE_SERIES_EDITOR',badgeSeriesEditor,()=>root.AdminBadgeSeriesGroupEditor?.version==='1.3.0');return root.AdminBadgeSeriesGroupEditor;}
-    async function ensureMemberReferralDetail(){await ensureAsset('MEMBER_REFERRAL_DETAIL',referralDetail,()=>root.MemberReferralDetail?.version==='1.1.0');return root.MemberReferralDetail;}
+    async function ensureMemberReferralDetail(){await ensureAsset('MEMBER_REFERRAL_DETAIL',referralDetail,()=>root.MemberReferralDetail?.version==='1.1.1');return root.MemberReferralDetail;}
     function ensurePdf() {
         return ensureAsset('PDF', pdf, () => root.jspdf?.jsPDF?.version === '2.5.1');
     }
     async function ensureHcrecReferralWorkspace(){
-        await ensureAsset('HCREC_REFERRAL_WORKSPACE',hcrecReferral,()=>root.HcrecReferralWorkspace?.version==='1.5.0');
+        await ensureAsset('HCREC_REFERRAL_WORKSPACE',hcrecReferral,()=>root.HcrecReferralWorkspace?.version==='1.5.1');
         return root.HcrecReferralWorkspace;
     }
     async function ensureHwaseongActivityPoints(){
-        await ensureAsset('HWASEONG_ACTIVITY_POINTS',{src:new URL('../shared/activity_points_v9.js?v=cf-99f0559275bf655281dc8189dafbb5fc',document.baseURI).href,
-            integrity:'sha384-Ewk6sibNvD6b5Jrx50sygFoIVqv3z/vsVY9o6vkCVTJw0CNpsYIqZNWDzECPswBZ'},()=>root.HwaseongActivityPoints?.version==='9.0.2');
+        await ensureAsset('HWASEONG_ACTIVITY_POINTS',{src:new URL('../shared/activity_points_v9.js?v=cf-41d2cda60f3b2f0fb0302807660e66f4',document.baseURI).href,
+            integrity:'sha384-MCo6gdXDQs0KQBqotoMbQkqIAyJ/KavIBq0kTxgr5vN0ZfTUrtBffGJiWQUnsQ+4'},()=>root.HwaseongActivityPoints?.version==='9.0.3');
         return root.HwaseongActivityPoints;
     }
     async function ensurePointsQr(){

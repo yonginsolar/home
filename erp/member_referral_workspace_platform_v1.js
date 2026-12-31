@@ -116,10 +116,11 @@
     head.append(el('h4',person(row.applicant_name,row.applicant_number),'h6 fw-bold mb-0'),
       el('span',label,'badge '+(row.approved?'text-bg-success':'text-bg-secondary')));
     a.append(head,el('p','입력한 추천인: '+(row.input_name||'—'),'small mb-1 mt-2'));
+    if(row.referral_review)a.append(el('p','추천 포인트 정정 필요','text-danger fw-semibold small mb-1'));
     if(row.state==='linked')a.append(el('p','연결: '+names(row)+
       (source[row.link_method]?' · '+source[row.link_method]:''),'small mb-1'));
     const actions=el('div',null,'mt-2');
-    const b=expandButton(button(row.state==='pending_review'?'추천인 찾기':row.state==='linked'?'연결 상세':'처리 이력',
+    const b=expandButton(button(row.referral_locked?'상세·이력':row.state==='pending_review'?'추천인 찾기':row.state==='linked'?'연결 상세':'처리 이력',
       e=>openRecord(row,e.currentTarget),'btn btn-sm btn-outline-primary'));
     b.dataset.referralRecord=row.applicant_uuid;
     actions.append(b);a.append(actions);return a;
@@ -208,6 +209,11 @@
     const history=button('변경 이력',()=>void historyRead(x),'btn btn-sm btn-outline-secondary mb-2 align-self-start');
     const hist=el('div',null,'mb-2');hist.hidden=true;x.hist=hist;x.histButton=history;
     detail.append(history,hist);
+    if(row.referral_locked){
+      drafts.delete(x.ref);
+      detail.append(el('p','승인 후 추천인 변경 불가','small text-body-secondary mb-0'));
+      return;
+    }
     if(row.state==='closed'){
       const p=getPending(x.ref);
       if(p&&!p.running)detail.append(button('저장 결과 확인',()=>void check(x),'btn btn-outline-primary align-self-start'));
@@ -370,6 +376,7 @@
       if(live(x)){
         if(denial(e)){clearDenied();return;}
         x.info.textContent=e?.message==='REFERRAL_DETAIL_REQUIRED'?'조합원 상세에서 추천인을 정정해 주세요.'
+          :e?.message==='REFERRAL_APPROVAL_LOCKED'?'이미 가입이 승인되어 추천인을 변경할 수 없어요.'
           :e?.code==='PT409'?'다른 곳에서 연결이 바뀌었어요. 목록을 다시 확인해 주세요.'
           :e?.code==='22023'?'선택한 회원의 상태를 확인하고 다시 검색해 주세요.':'저장 결과를 확인하지 못했어요.';
         if(!x.multiple&&(e?.code==='PT409'||e?.code==='22023'))x.draft.selected=null;
@@ -407,5 +414,5 @@
   root.addEventListener('pagehide',()=>leave(''));
   return Object.freeze({enter,leave,refresh(){if(isActive()){close();void load();}}});
  }
-  root.HcrecReferralWorkspace=Object.freeze({version:'1.5.0',mount});
+  root.HcrecReferralWorkspace=Object.freeze({version:'1.5.1',mount});
 })(window);
