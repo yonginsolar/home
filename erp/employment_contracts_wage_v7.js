@@ -421,6 +421,7 @@ function loadContracts() {
     && scope === contractReadScope();
   if (state.contractsScope !== scope) state.contracts = [];
   state.contractsScope = scope;
+  document.getElementById('contractSalaryPanel')?.replaceChildren();
   state.contractsLoaded = false;
   state.contractLoadError = false;
   state.contractsLoading = Boolean(employeeId && coopId);
@@ -458,6 +459,11 @@ function loadContracts() {
     if (isCurrent()) {
       state.contractsLoading = false;
       renderHistory();
+      const panel=document.getElementById('contractSalaryPanel');
+      if(panel&&state.admin&&!state.forceSelf&&state.contractsLoaded&&state.contracts.some(c=>c.status==='completed')){
+        void presentContractSalary(panel,{db,employee:employeeId,coop:coopId,
+          current:()=>isCurrent()&&state.admin&&state.contractsLoaded,busy:()=>state.busy||state.editing,saved:()=>{}});
+      }
     }
     if (contractHistoryRead === flight) contractHistoryRead = null;
   }
@@ -496,6 +502,19 @@ function statusLabel(status) {
   return ({ draft: '초안', awaiting_signatures: '전자 확인 대기', completed: '완료', void: '무효' })[status] || status;
 }
 
+async function presentContractSalary(el,opts){
+  if(!window.ContractSalaryCompare){
+    try{
+      await (window.contractSalaryLoad ||=new Promise((ok,no)=>{
+        const js=document.createElement('script');js.src='/erp/contract_salary_compare_v1.js?v=cf-21db4d0671025ccff989577b45b953ab';
+        js.integrity='sha384-ttEqAD5bm2ywAtZUYfFtY18Az59Knn6qIn8myZlxZ1sreABd7ELVAtRz2qL/fXqz';js.crossOrigin='anonymous';js.onerror=no;js.onload=ok;document.head.append(js);
+      }));
+    }catch{window.contractSalaryLoad=null;
+      if(opts.current()){const b=document.createElement('button');b.className='btn btn-sm btn-outline-secondary';b.textContent='연봉 비교 다시 열기';b.onclick=()=>presentContractSalary(el,opts);el.replaceChildren(b);}
+      return;}
+  }
+  if(opts.current())return window.ContractSalaryCompare.mount(el,opts);
+}
 function renderHistory() {
   const heading = document.getElementById('historyHeading');
   const list = document.getElementById('historyList');

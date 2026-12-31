@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.242
+Version: v1.0.243
 Change: 2026-12-31 - 귀속월별 급여 확정 인원·합계와 결재 연결.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
@@ -18,7 +18,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.242 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.243 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -457,7 +457,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
       <div class="col-md-6">
         <div class="info-card" data-employee-basic-section>
           <div class="section-title">💰 연봉 계약</div>
-          <div class="view-mode"><label class="small text-muted">현재 연봉</label><div class="d-flex align-items-center gap-2"><span class="fs-5 fw-bold" id="viewSalary">******</span><i class="bi bi-eye text-primary cursor-pointer" onclick="toggleSalaryVisibility()"></i></div><div class="mt-2"><label class="small text-muted">적용 시작일: </label><span class="fw-bold" id="viewSalaryDate">-</span></div></div>
+          <div class="view-mode"><label class="small text-muted">현재 연봉</label><div class="d-flex align-items-center gap-2"><span class="fs-5 fw-bold" id="viewSalary">******</span><i class="bi bi-eye text-primary cursor-pointer" onclick="toggleSalaryVisibility()"></i></div><div class="mt-2"><label class="small text-muted">적용 시작일: </label><span class="fw-bold" id="viewSalaryDate">-</span></div><div id="empContractSalary" aria-live="polite"></div></div>
           <div class="edit-mode"><div class="mb-2"><label class="small text-muted">연봉 총액 (원)</label><input data-number-group type="number" id="editSalary" class="form-control fw-bold"></div><div class="mb-2"><label class="small text-muted">적용 시작일</label><input type="date" id="salaryApplyDate" class="form-control"></div></div>
         </div>
       </div>
@@ -2281,6 +2281,8 @@ const HR_DEFAULT_OVERTIME_POLICY = Object.freeze({
 const HR_CALENDAR_SOURCE_ITEM_CATALOG = Object.freeze([
     { key: 'leave', label: '승인된 휴가', description: '승인 또는 실물결재 완료된 휴가 문서를 일정으로 표시합니다.' },
     { key: 'business_trip', label: '승인된 출장', description: '승인 또는 실물결재 완료된 출장신청 문서를 일정으로 표시합니다.' },
+    { key:'meetings',label:'회의 일정',description:'확정된 이사회·총회' },
+    { key:'education_events',label:'교육·행사 일정',description:'교육·행사 제목·일시·장소' },
     { key: 'manual_events', label: 'ERP 수동 일정', description: 'ERP에서 등록한 수동 일정을 내부 캘린더에 표시합니다.' },
     { key: 'manual_company', label: '공용 수동 일정', description: '회사 공개 수동 일정만 Google Calendar 구독 피드에 포함합니다.' },
     { key: 'birthdays', label: '직원 생일', description: '직원 생일을 반복 일정으로 표시합니다.' },
@@ -2291,7 +2293,7 @@ const HR_DEFAULT_CALENDAR_SOURCE_CATALOG = Object.freeze({
     erp: Object.freeze({
         leave: true,
         business_trip: true,
-        manual_events: true,
+        manual_events: true, meetings:true, education_events:true,
         birthdays: true,
         hire_anniversaries: true,
         company_anniversary: true
@@ -2299,7 +2301,7 @@ const HR_DEFAULT_CALENDAR_SOURCE_CATALOG = Object.freeze({
     google_ics: Object.freeze({
         leave: true,
         business_trip: true,
-        manual_company: true,
+        manual_company: true, meetings:false, education_events:false,
         birthdays: false,
         hire_anniversaries: false,
         company_anniversary: true
@@ -7946,6 +7948,36 @@ function loadEmployeeContractHours() {
     })();
     return ticket.pending;
 }
+async function presentContractSalary(el,opts){
+  if(!window.ContractSalaryCompare){
+    try{
+      await (window.contractSalaryLoad ||=new Promise((ok,no)=>{
+        const js=document.createElement('script');js.src='/erp/contract_salary_compare_v1.js?v=cf-21db4d0671025ccff989577b45b953ab';
+        js.integrity='sha384-ttEqAD5bm2ywAtZUYfFtY18Az59Knn6qIn8myZlxZ1sreABd7ELVAtRz2qL/fXqz';js.crossOrigin='anonymous';js.onerror=no;js.onload=ok;document.head.append(js);
+      }));
+    }catch{window.contractSalaryLoad=null;
+      if(opts.current()){const b=document.createElement('button');b.className='btn btn-sm btn-outline-secondary';b.textContent='연봉 비교 다시 열기';b.onclick=()=>presentContractSalary(el,opts);el.replaceChildren(b);}
+      return;}
+  }
+  if(opts.current())return window.ContractSalaryCompare.mount(el,opts);
+}
+function showContractSalaryIfAvailable(){
+ const root=document.getElementById('empContractSalary'),employee=currentEmpId,owner=myInfo,rev=employeeDetailRevision;
+ if(!root)return;
+ root.replaceChildren();
+ const current=()=>employee===currentEmpId&&rev===employeeDetailRevision&&myInfo===owner&&canEmployeeBasicEdit()&&permissionSet.has('hr.admin');
+ if(current())void presentContractSalary(root,{db:_supabase,employee,coop:owner.coop_id,current,
+ busy:()=>employeeBasicSaveInFlight||hasUnsavedEmployeeDetail()||!document.getElementById('viewSalary').getClientRects().length,
+ saved:r=>{
+   currentAnnualSalary=r.amount;
+   employeeBasicBaseline={...employeeBasicBaseline,base_salary:r.amount,salary_apply_date:r.since};
+   const v=document.getElementById('viewSalary');v.dataset.real=r.amount.toLocaleString('ko-KR')+' 원';v.innerText='******';
+   document.getElementById('viewSalaryDate').innerText=r.since;
+   document.getElementById('editSalary').value=String(r.amount);document.getElementById('salaryApplyDate').value=r.since;
+   for(const ent of employeeDetailTabLoads.values())if(ent.context?.tabId==='tabSalary')ent.ready=false;
+   void loadList();
+ }});
+}
 function canEmployeeBasicEdit() {
     return employeeBasicAccess.state === 'ready' && employeeBasicAccess.allowed === true
         && employeeBasicAccess.owner === getHrSettingsOwner() && employeeBasicAccess.empId === String(currentEmpId || '')
@@ -7983,6 +8015,7 @@ function loadEmployeeBasicAccess() {
             if (!context.isCurrent()) return false;
             if (error || typeof data !== 'boolean') throw new Error('EMPLOYEE_EDIT_ACCESS_UNAVAILABLE');
             employeeBasicAccess.state = 'ready'; employeeBasicAccess.allowed = data === true;
+            showContractSalaryIfAvailable();
             return data === true;
         } catch (_) {
             if (context.isCurrent()) { employeeBasicAccess.state = 'error'; employeeBasicAccess.allowed = false; }
@@ -8127,6 +8160,7 @@ async function openDetail(u, rosterOpener = null) {
     resetEmployeeModuleAccessUi();
     const legacyRefresh=document.getElementById('employeeModuleAccessRefreshBtn');if(legacyRefresh)legacyRefresh.hidden=true;
     resetEmployeeNotificationUi();
+    document.getElementById('empContractSalary').replaceChildren();
     employeeBasicBaseline = employeeBasicSnapshot(u);
     currentAnnualSalary = u.base_salary || 0;
     currentEmpHireDate = u.hire_date;
@@ -8439,6 +8473,7 @@ async function saveBasicInfo() {
     if (!data?.employee || String(data.emp_id) !== String(empId)) throw new Error('저장 결과를 확인하지 못했습니다. 다시 확인해 주세요.');
     if (revision !== employeeDetailRevision || String(currentEmpId) !== String(empId)) return;
     employeeBasicBaseline = employeeBasicSnapshot(data.employee);
+    showContractSalaryIfAvailable();
     currentEmpName = name;
     document.getElementById('detailName').innerText = name;
 

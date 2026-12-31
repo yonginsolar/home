@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.29 | 공지사항 키보드 열람과 캘린더 구독 설정 중복 저장 방지 -->
+<!-- Version: v1.1.30 | 확정 회의·교육 일정과 선택 구독 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.29 | mypage.html');</script>
+<script>console.log('[Version] v1.1.30 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -45,7 +45,8 @@
 <script src="payroll_durunuri_module.js?v=20261109-mypage-1" integrity="sha384-xAL7iEB8NVwiNo8gKI46wVJ9xgXRV2WDYnQnZ3MSplFKAYAqRvF5o3y8g/zNq0Ms" crossorigin="anonymous"></script>
 <script src="leave_time.js?v=20261012-2"></script>
 <script src="leave_ledger.js?v=20261207-event-leave" integrity="sha384-3ntGcEpCFgGlIvVIdVa1KXoOdHSketSyLCywGGDdUgWBt45OWj93wtdF5cljacyA" crossorigin="anonymous"></script>
-<script src="/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d" integrity="sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM" crossorigin="anonymous"></script>
+<script src="/shared/coop_routes.js?v=cf-ea0ceab800d6b01abb73d2a4dcbd8445" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
+  <script src="/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d" integrity="sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="ai_connection.css?v=1.3.1">
   
 <style>
@@ -791,7 +792,7 @@ const MYPAGE_DEFAULT_CALENDAR_SOURCE_CATALOG=Object.freeze({
 erp:Object.freeze({
 leave:true,
 business_trip:true,
-manual_events:true,
+manual_events:true,meetings:true,education_events:true,
 birthdays:true,
 hire_anniversaries:true,
 company_anniversary:true
@@ -799,7 +800,7 @@ company_anniversary:true
 google_ics:Object.freeze({
 leave:true,
 business_trip:true,
-manual_company:true,
+manual_company:true,meetings:false,education_events:false,
 birthdays:false,
 hire_anniversaries:false,
 company_anniversary:true
@@ -808,6 +809,8 @@ company_anniversary:true
 const MYPAGE_CALENDAR_SOURCE_ITEM_CATALOG=Object.freeze([
 {key:'leave',label:'휴가 (예정·확정)',description:'상신된 휴가는 예정, 승인된 휴가는 확정으로 표시합니다.'},
 {key:'business_trip',label:'출장 (예정·확정)',description:'상신된 출장은 예정, 승인된 출장은 확정으로 표시합니다.'},
+{key:'meetings',label:'회의 일정',description:'조합원 일정에 공개한 확정 회의'},
+{key:'education_events',label:'교육·행사 일정',description:'교육·행사 제목·일시·장소'},
 {key:'manual_company',label:'공용 수동 일정',description:'조합 공개 일정만 표시합니다.'},
 {key:'birthdays',label:'직원 생일',description:'매년 반복하는 일정으로 표시합니다.'},
 {key:'hire_anniversaries',label:'입사기념일',description:'매년 반복하는 일정으로 표시합니다.'},
@@ -2648,6 +2651,8 @@ return data;
 const birthdays=shouldIncludeMypageCalendarSource(safeScope,'birthdays');
 const workSettings=Object.fromEntries(window.CoopLeaveCalendar.workSettingKeys.map(key=>[key,companyInfo[key]]));
 const sources=[
+['workItems','회의·교육',()=>['meetings','education_events'].some(k=>shouldIncludeMypageCalendarSource(safeScope,k))?
+readRows(_supabase.rpc('erp_work_calendar_items',{p_coop:coopId,p_feed:safeScope==='google_ics'})):[]],
 ['leaveDocs','휴가',()=>shouldIncludeMypageCalendarSource(safeScope,'leave')?window.CoopLeaveCalendar.load(projectionClient,coopId):[]],
 ['businessTripDocs','출장',()=>shouldIncludeMypageCalendarSource(safeScope,'business_trip')?window.CoopLeaveCalendar.loadBusinessTrips(projectionClient,coopId):[]],
 ['employeeRows','직원 기념일',()=>readRows(_supabase.from('ref_employees').select('coop_id,emp_id,display_emp_no,emp_name,department,hire_date,resign_date'+(birthdays?',birth_date':'')).eq('coop_id',coopId))],
@@ -2657,7 +2662,7 @@ const sources=[
 const results=await Promise.all(sources.map(async ([key,label,load])=>{
 try{return {key,rows:await wait(load)};}
 catch(error){
-if(safeScope==='google_ics'&&['leaveDocs','businessTripDocs'].includes(key))throw error;
+if(safeScope==='google_ics'&&['workItems','leaveDocs','businessTripDocs'].includes(key))throw error;
 return {key,rows:[],label};
 }
 }));
@@ -2686,6 +2691,13 @@ if(!/^\d{4}-\d{2}-\d{2}$/.test(holidayDate)||!holidayName) return;
 officialHolidayDates.add(holidayDate);
 evts.push({title:`🔴 ${holidayName}`,start:holidayDate,color:'#dc3545',allDay:true,extendedProps:{origin:{title:holidayName,start_date:holidayDate,type:'holiday',visibility:'company',cal_memo:'공식 공휴일'}}});
 });
+for(const row of source.workItems||[]){
+ const label=row.kind==='meetings'?'회의':'교육·행사';
+ const title='['+label+'] '+row.title;
+ const at=v=>!v?undefined:row.allday?v.slice(0,10):v+'+09:00';
+ evts.push({id:row.kind+'-'+row.id,title,start:row.s,end:row.f||undefined,allDay:!!row.allday,color:row.kind==='meetings'?'#4c54a5':'#04756a',
+ extendedProps:{origin:{title,start_date:at(row.s),end_date:row.allday?null:at(row.f),cal_memo:row.location,workSource:row}}});
+}
 if(shouldIncludeMypageCalendarSource(scope,'leave')) evts.push(...buildMypageLeaveCalendarEvents(source));
 if(shouldIncludeMypageCalendarSource(scope,'business_trip')) evts.push(...buildMypageBusinessTripCalendarEvents(source));
 source.employeeRows.forEach(p=>{
@@ -2820,6 +2832,12 @@ const holidayName=String(row?.name||'').trim();
 if(!/^\d{4}-\d{2}-\d{2}$/.test(holidayDate)||!holidayName) return;
 appendMypageIcsEvent(lines,buildMypageIcsEventLines({uid:`official-holiday-${holidayDate}-${index+1}@${uidDomain}`,title:holidayName,description:'대한민국 공식 공휴일',start:holidayDate,allDay:true}));
 });
+for(const row of source.workItems||[]){
+ const at=v=>!v?undefined:row.allday?v.slice(0,10):v+'+09:00';
+ appendMypageIcsEvent(lines,buildMypageIcsEventLines({uid:row.kind+'-'+row.id+'@'+uidDomain,
+ title:(row.kind==='meetings'?'[회의] ':'[교육·행사] ')+row.title,location:row.location,
+ start:at(row.s),end:at(row.f),allDay:row.allday,...(!row.f?{timingLines:['DTSTART:'+formatMypageIcsUtcDateTime(at(row.s))]}:{})}));
+}
 if(shouldIncludeMypageCalendarSource(scope,'leave'))
 for(const event of window.CoopLeaveCalendar.project(source.leaveDocs,source.employeeRows,source.coopId||myInfo?.coop_id||'',source.workSettings))
 appendMypageIcsEvent(lines,buildMypageIcsEventLines({...event,uid:`${event.uid}@${uidDomain}`}));
@@ -3183,6 +3201,15 @@ if(pending&&!e){syncMypageCalendarWriteNotice();return;}
 const b=document.getElementById("btnDelEvent"),s=document.getElementById("btnSaveEvent");
 const isManual=!!occurrence&&e?.coop_id===myInfo.coop_id;
 const original=isManual?window.CoopLeaveCalendar.manualRecord(e):null;
+document.getElementById('evtWorkSource')?.remove();
+const source=e?.workSource;
+if(source?.manage&&/^[a-f0-9-]{36}$/i.test(source.id)){
+ const link=document.createElement('a');
+ link.id='evtWorkSource';link.className='btn btn-primary';link.target='_blank';link.rel='noopener noreferrer';
+ link.textContent=source.kind==='meetings'?'회의 열기':'교육·행사 열기';
+ link.href=source.kind==='meetings'?window.CoopRoutes.meeting({type:source.typ,id:source.id}):'/erp/participation?view=education&event='+source.id;
+ s.before(link);
+}
 const canEdit=!pending&&(!e||isManual)&&canEditMypageCalendarEvent(e);
 const start=getMypageKstDateParts(e?.start_date),end=getMypageKstDateParts(e?.end_date);
 const endSummary=document.getElementById('evtEndSummary');
