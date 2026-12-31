@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.243 | 지급 전 자동 반영 급여의 두루누리 배분 확인 -->
+<!-- Version: v1.2.244 | 급여대장과 같은 시점의 지원금 반영 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v13.js?v=cf-0061beb96ceb48335643b5a722d63519" integrity="sha384-FFsNxkPrjLIAB7kOeyf7V0QLptiW55THQ3WMlXG/LMJj0Fe8aMdXpoSr4wu6X6Nt" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.243 | approval.html');</script>
+  <script>console.log('[Version] v1.2.244 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -11395,13 +11395,14 @@ async function fetchSalaryLedgerRowsByMonth(ym, signal) {
     if (typeof module?.readSalarySupportMap !== 'function') {
         return { rows: [], error: new Error('두루누리 자동 연동 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도하세요.') };
     }
-    const [{data,error},supportMap] = await Promise.all([
-        window.ERPReadDeadline.query(_supabase.rpc('erp_month_payroll_team',{p_coop:coopId,p_month:ym}),signal),
-        module.readSalarySupportMap(_supabase,ym,{coopId,signal})
-    ]);
+    const {data,error}=await window.ERPReadDeadline.query(
+        _supabase.rpc('erp_month_payroll_team',{p_coop:coopId,p_month:ym}),signal);
     if(error)return {rows:[],error};
     if(!data?.can_submit||data.month!==ym||!Array.isArray(data.ledger))return {rows:[],error:Error('급여 대상 확인이 필요합니다.')};
     if(data.missing)return {rows:[],error:Error('미확정 '+data.missing+'명 · 직원 관리에서 급여 대상을 확인하세요.')};
+    if(!data.ledger.length)return {teamVersion:data.version,rows:[],error:null};
+    const savedSupport=Object.hasOwn(data,'duru')?data.duru?.saved||{}:undefined;
+    const supportMap=await module.readSalarySupportMap(_supabase,ym,{coopId,signal,savedSupport});
     const rows = data.ledger.map(row => ({
         year_month: row.year_month || ym,
         emp_id: row.emp_id || '',

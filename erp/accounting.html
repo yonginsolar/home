@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.300 | 급여 전원 확정 시 자동 반영과 실제 지급 확인 -->
+<!-- Version: v1.0.301 | 보험료 납부와 급여 지원금 기준 일치 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.300 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.301 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -2776,6 +2776,7 @@ async function applyDurunuriAdjustmentsByMonth(rows, ym, options = {}) {
     try {
         if (options.syncApproved === true && options.preview) {
             const map=await readAccountingDurunuri(signal=>module.readSalarySupportMap(_supabase,ym,{coopId:options.scope?.owner?.coop_id,signal}));
+            if(options.managed&&Object.values(map).some(v=>v?.payroll_managed===true))options.managed.set(ym,map);
             return module.adjustSalaryRows(baseRows,map);
         }
         if (options.syncApproved === true) {
@@ -2839,7 +2840,7 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
         };
     }
 
-    const adjustedRows = [];
+    const adjustedRows = [],managed=new Map();
     for (const ym of months) {
         if(!current())return {cancelled:true};
         const monthRows = (data || []).filter((row) => String(row.year_month || '') === ym);
@@ -2847,7 +2848,7 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
         let monthAdjustedRows;
         try {
             monthAdjustedRows = await applyDurunuriAdjustmentsByMonth(monthRows,ym,
-                {syncApproved:true,preview:true,strict:true,scope:{owner}});
+                {syncApproved:true,preview:true,strict:true,scope:{owner},managed});
         } catch (supportError) {
             return { data: null, error: new Error(`${ym} 두루누리 지원금 연동 실패: ${supportError?.message || supportError}`) };
         }
@@ -2887,6 +2888,7 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
             totalMigigeub,
             totalBook,
             byMonth,
+            managed,
             rows: rowsForSum
         },
         error: null
@@ -6341,7 +6343,7 @@ function getDurunuriSupportInputTotal(input) {
         + parseDurunuriWon(safe.stability);
 } // End of getDurunuriSupportInputTotal
 
-async function buildApprovalDurunuriPlan(doc, monthRange, lookups, coopId=myInfo?.coop_id) {
+async function buildApprovalDurunuriPlan(doc, monthRange, lookups, coopId=myInfo?.coop_id, supportMap) {
     const support = getApprovalDurunuriSupportInput(doc);
     if (!(getDurunuriSupportInputTotal(support) > 0)) return null;
     if (!monthRange || monthRange.startYm !== monthRange.endYm) {
@@ -6355,10 +6357,10 @@ async function buildApprovalDurunuriPlan(doc, monthRange, lookups, coopId=myInfo
         support
     };
     const result = lookups
-        ? await module.buildApprovalSupportPlan(_supabase,args,{coopId,read:(key,work)=>
+        ? await module.buildApprovalSupportPlan(_supabase,args,{coopId,supportMap,read:(key,work)=>
             lookups.read('support:'+doc.id+':'+key,'두루누리 배분',work)})
         : await readApprovalPlanSource(null,'support','두루누리 배분',
-            signal=>module.buildApprovalSupportPlan(_supabase,args,{signal,coopId}));
+            signal=>module.buildApprovalSupportPlan(_supabase,args,{signal,coopId,supportMap}));
     if (result?.error) throw result.error;
     return result;
 } // End of buildApprovalDurunuriPlan
@@ -7345,7 +7347,8 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
 
             let durunuriPlan = null;
             try {
-                durunuriPlan = await buildApprovalDurunuriPlan(doc, monthRange, options.lookups, expenseAccountOwner.coop_id);
+                durunuriPlan = await buildApprovalDurunuriPlan(doc, monthRange, options.lookups, expenseAccountOwner.coop_id,
+                    summary.data.managed?.get(monthRange.startYm));
             } catch (durunuriError) {
                 const label = String(doc?.title || doc?.doc_type || `전자결재 ${doc?.id || ''}`).trim();
                 blockedDocs.push({

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.1.30 | 확정 회의·교육 일정과 선택 구독 -->
+<!-- Version: v1.1.31 | 본인 급여명세서 지원금 조회·출력 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -12,7 +12,7 @@
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-<script>console.log('[Version] v1.1.30 | mypage.html');</script>
+<script>console.log('[Version] v1.1.31 | mypage.html');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -42,7 +42,7 @@
 <script src="/shared/route_guard.js?v=cf-8c313c8d20bbe9e1bc1c626b6ff32371" integrity="sha384-LLgqJMkbokSfb8MBSY6Aw5KQnv2DOhWBuxzBtszCS3A3e7enYKzrtA5HJQiqst7d" crossorigin="anonymous" defer></script>
 <script src="/shared/auth_broker_helper.js?v=20261006-2" integrity="sha384-/8JI2+nxbv1XO/GXhaXqI4G/yHgj0A11O4sjew3laiqzyhbMXWWmXT9M4UJWNTal" crossorigin="anonymous" defer></script>
 <script src="/erp/mypage_account_links.js" integrity="sha384-Q9nDqMCW/qqdXbmxZmMNu7mbxvjXcBf5XFpiq54BoUQz+mJxog3htRvkveXc89DU" crossorigin="anonymous" defer></script>
-<script src="payroll_durunuri_module.js?v=20261109-mypage-1" integrity="sha384-xAL7iEB8NVwiNo8gKI46wVJ9xgXRV2WDYnQnZ3MSplFKAYAqRvF5o3y8g/zNq0Ms" crossorigin="anonymous"></script>
+<script src="payroll_durunuri_ledger_v3.js?v=cf-366630f08c1c3d30c6136fe1e1779cd0" integrity="sha384-9iMaJ4e3qq0EDv0aMTLsP3YxkhycO6sPLSjF5FXBw0hQ+BBDk7wAtIIzsHr55Fd6" crossorigin="anonymous"></script>
 <script src="leave_time.js?v=20261012-2"></script>
 <script src="leave_ledger.js?v=20261207-event-leave" integrity="sha384-3ntGcEpCFgGlIvVIdVa1KXoOdHSketSyLCywGGDdUgWBt45OWj93wtdF5cljacyA" crossorigin="anonymous"></script>
 <script src="/shared/coop_routes.js?v=cf-ea0ceab800d6b01abb73d2a4dcbd8445" integrity="sha384-vY08NuO1MS6TAt1Kc3Yz/QQ2HWbiBDd3voA8embjZ3iV9qBvXxLN2D8I/HXa634/" crossorigin="anonymous"></script>
@@ -551,47 +551,21 @@ if(subEl) subEl.textContent=meta.subtitle;
 }
 const getMypageKstDateParts=(value)=>{if(!value) return {date:'',time:'',hasTime:false}; if(typeof value==='string' && !value.includes('T')) return {date:value,time:'',hasTime:false}; const d=new Date(value); if(Number.isNaN(d.getTime())) return {date:'',time:'',hasTime:false}; const date=new Intl.DateTimeFormat('sv-SE',{timeZone:KST_TZ_MYPAGE,year:'numeric',month:'2-digit',day:'2-digit'}).format(d); const time=new Intl.DateTimeFormat('sv-SE',{timeZone:KST_TZ_MYPAGE,hour:'2-digit',minute:'2-digit',hour12:false}).format(d); return {date,time,hasTime:true}};
 function escapeHtml(value){return String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');}
-async function readMypageSalarySupport(months,signal){
+async function readMypagePayslips(month,signal){
     const mod=window.PayrollDurunuriModule, coopId=getMypageCoopId(), emp=String(myInfo?.emp_id||'').trim();
-    if(!mod||!coopId||!emp)throw Error('MYPAGE_PAYROLL_CONTEXT');
-    const latest=new Map(), byId=new Map();
-    for(const month of months){
-        const id=mod.makeEntityId(month,emp);
-        if(!id)throw Error('MYPAGE_SALARY_MONTH');
-        byId.set(id,month);
+    if(!mod||!coopId||!emp||signal.aborted)throw Error('MYPAGE_PAYROLL_CONTEXT');
+    const {data,error}=await withMypageSalarySignal(_supabase.rpc('erp_my_payslips',{p_coop:coopId,p_month:month}),signal);
+    if(error||!Array.isArray(data)||signal.aborted||coopId!==getMypageCoopId()||emp!==String(myInfo?.emp_id||'').trim()){
+        throw Error('MYPAGE_SALARY_INCOMPLETE');
     }
-    const ids=[...byId.keys()];
-    // Limit each URL and page; keep the newest record per month for this employee only.
-    for(let i=0;i<ids.length;i+=24){
-        const batch=ids.slice(i,i+24);
-        for(let from=0;;from+=100){
-            if(signal.aborted||coopId!==getMypageCoopId()||emp!==String(myInfo?.emp_id||'').trim())throw Error('SALARY_READ_INTERRUPTED');
-            const query=_supabase.from('erp_audit_logs').select('id,created_at,entity_id,detail')
-                .eq('coop_id',coopId).eq('action',mod.ACTION_KEY).eq('entity_type','durunuri_support')
-                .in('entity_id',batch).order('created_at',{ascending:false}).order('id',{ascending:false}).range(from,from+99);
-            const {data,error}=await withMypageSalarySignal(query,signal);
-            if(error){
-                // Same saved-statement fallback as the monthly view; never mask a transport error.
-                if(!signal.aborted&&['42501','403'].includes(String(error.code||error.status)))return null;
-                throw error;
-            }
-            if(!Array.isArray(data))throw Error('MYPAGE_SUPPORT_INCOMPLETE');
-            for(const entry of data){
-                const month=byId.get(entry.entity_id);
-                if(!month||latest.has(month))continue;
-                const map=mod.buildSupportMap([entry]);
-                if(map[emp]?.apply_month!==month)throw Error('MYPAGE_SUPPORT_INCOMPLETE');
-                latest.set(month,map);
-            }
-            if(data.length<100||batch.every(id=>latest.has(byId.get(id))))break;
+    if(month&&data.length>1)throw Error('MYPAGE_SALARY_DUPLICATE');
+    return data.map(row=>{
+        if(row?.coop_id!==coopId||row.emp_id!==emp||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(row.year_month)||
+           (month&&row.year_month!==month)||!Number.isSafeInteger(row.employee_support)||row.employee_support<0){
+            throw Error('MYPAGE_SALARY_INCOMPLETE');
         }
-    }
-    return latest;
-}
-async function getAdjustedSalaryRowForMypage(row, ym, signal, initial){
-    if(!row)return row;
-    const maps=initial===undefined?await readMypageSalarySupport([ym],signal):initial;
-    return maps===null?row:window.PayrollDurunuriModule.adjustSalaryRow(row,maps.get(ym)||{});
+        return mod.adjustSalaryRow(row,{[emp]:{emp_id:emp,apply_month:row.year_month,emp_support:row.employee_support}});
+    });
 }
 let myInfo={},companyInfo={},currentSalaryData=null,tempEmergencyList=[],noticesData=[],leaveSnapshotState=null;
 let permissionSet = new Set();
@@ -779,7 +753,6 @@ try{
 let lastAlertFocusTarget=null;
 const MYPAGE_LEAVE_TYPE_CONFIG_KEY='approval_leave_type_catalog_json';
 const MYPAGE_LEAVE_SELECT_COLUMNS_WITH_SNAPSHOT='id,created_at,doc_type,title,content,amount,status,drafter_id,leave_snapshot';
-const MYPAGE_SALARY_TOTAL_SELECT_COLUMNS='emp_id,year_month,pay_total,net_pay,ded_total,ded_pension,ded_health,ded_care,ded_employ,ded_income,ded_local,ded_advance,ded_capital,payroll_tax_adjustment_income,payroll_tax_adjustment_local,co_total';
 const MYPAGE_SCHEMA_FEATURE_CACHE_VERSION=2;
 const MYPAGE_SCHEMA_FEATURE_CACHE_TTL_MS=24*60*60*1000;
 const MYPAGE_DEFAULT_LEAVE_TYPE_CATALOG=Object.freeze([
@@ -3360,14 +3333,6 @@ signal.removeEventListener('abort',onAbort);
 function withMypageSalarySignal(query,signal){
 return typeof query.abortSignal==='function'?query.abortSignal(signal):query;
 }
-async function buildMypageAdjustedSalaryRows(rows,isCurrent,signal){
-if(!Array.isArray(rows))throw Error('MYPAGE_SALARY_INCOMPLETE');
-const support=rows.length?await readMypageSalarySupport(rows.map(row=>row.year_month),signal):null;
-if(!isCurrent())return null;
-const adjustedRows=support===null?rows:rows.map(row=>window.PayrollDurunuriModule.adjustSalaryRow(row,support.get(row.year_month)||{}));
-const last=rows.at(-1)?.year_month;
-return {rows,adjustedRows,support,initial:support===null?null:new Map([[last,support.get(last)]])};
-}
 function mypageSalaryAmounts(row){
  return ['pay_total','ded_total','net_pay'].map(key=>Math.round(parseMypageAmount(row[key])));
 }
@@ -3419,18 +3384,11 @@ toggleBtn.setAttribute('aria-pressed','false');
 toggleBtn.disabled=true;
 }
 try{
-const result=await readMypageSalary(controller,async signal=>{
-const query=scopeMypageEmployee(_supabase.from('hr_salary').select(MYPAGE_SALARY_TOTAL_SELECT_COLUMNS)).eq('emp_id',myInfo.emp_id).order('year_month',{ascending:true});
-const {data,error}=await withMypageSalarySignal(query,signal);
-if(error) throw error;
-if(!isCurrent()||signal.aborted)return null;
-return buildMypageAdjustedSalaryRows(data,()=>isCurrent()&&!signal.aborted,signal);
-},15000);
-if(!result||!isCurrent())return false;
-const {rows,adjustedRows}=result;
+const adjustedRows=await readMypageSalary(controller,signal=>readMypagePayslips(null,signal),15000);
+if(!isCurrent())return false;
 if(document.activeElement===retryBtn)metaEl.focus({preventScroll:true});
 retryBtn?.classList.add('hidden');
-mypageSalaryLatest=mypageSalaryMonthChosen?null:{owner:getMypageDataOwner(),month:String(rows.at(-1)?.year_month||''),initial:result.initial};
+mypageSalaryLatest=mypageSalaryMonthChosen?null:{owner:getMypageDataOwner(),month:String(adjustedRows.at(-1)?.year_month||''),initial:adjustedRows.at(-1)};
 // Preserve the row count of the full read; only a newer successful monthly
 // lookup can replace all entries for its month.
 const confirmed=new Set(months.keys());
@@ -3448,7 +3406,7 @@ if(currentSalaryData&&mypageSalaryMonthChosen&&!mypageSalaryRequest){
  const month=currentSalaryData.year_month,entries=months.get(month);
  if(!entries)resetMypageSalaryDetail('선택한 월에 급여명세서가 없습니다.');
  else if(entries.length!==1||mypageSalaryAmounts(currentSalaryData).some((v,i)=>v!==entries[0][i])){
-   void searchSalary({automatic:true,initial:result.support});
+   void searchSalary({automatic:true,initial:entries.length===1?adjustedRows.find(r=>r.year_month===month):undefined});
  }
 }
 return true;
@@ -3521,13 +3479,8 @@ const button=document.getElementById('btnMypageSalaryQuery');
 button?.setAttribute('aria-disabled','true');
 read.pending=(async()=>{
 try{
-const adjusted=await readMypageSalary(read.controller,async signal=>{
-const query=scopeMypageEmployee(_supabase.from('hr_salary').select('*')).eq('emp_id',myInfo.emp_id).eq('year_month',ym).maybeSingle();
-const {data,error}=await withMypageSalarySignal(query,signal);
-if(!current()||signal.aborted)return null;
-if(error)throw error;
-return data?getAdjustedSalaryRowForMypage({...data,year_month:ym},ym,signal,options.automatic?options.initial:undefined):null;
-});
+const adjusted=options.automatic&&options.initial?.year_month===ym?options.initial:
+    await readMypageSalary(read.controller,async signal=>(await readMypagePayslips(ym,signal))[0]||null);
 if(!current())return false;
 reconcileMypageSalaryMonth(ym,adjusted);
 if(adjusted){renderMypageSalaryDetail(adjusted,ym);void window.ErpWorkflowAssets.load('printService').catch(()=>{});}
@@ -3582,13 +3535,21 @@ async function printSalaryPopup() {
         const [companyReady]=await Promise.all([ensureMypageSection('company'), ...['printService','salarySlipPrintV3'].map(key=>window.ErpWorkflowAssets.load(key))]);
         if(popup.closed||!current()){popup.close();return;}
         if(!companyReady)throw new Error('회사 설정을 불러오지 못했습니다. 다시 시도해 주세요.');
-        const [payment,seal]=await Promise.all([
+        const [payment,seal,latest]=await Promise.all([
             window.SalarySlipPrintV3.readPayment(_supabase,data,coopId),
-            readMypageSalarySeal(coopId,current)
+            readMypageSalarySeal(coopId,current),
+            readMypageSalary(new AbortController(),async signal=>(await readMypagePayslips(ym,signal))[0]||null)
         ]);
         if(popup.closed||!current()){popup.close();return;}
-        renderMypageSalaryPrint(data,popup,payment,seal);
-    }catch(error){popup?.close();if(current())showAlert(error?.message?.startsWith('ERP_ASSET_')?'인쇄 도구를 불러오지 못했습니다. 다시 시도해 주세요.':error?.message||'인쇄 화면을 열지 못했습니다.');}
+        if(!latest||latest.id!==data.id||Object.keys(latest).some(key=>latest[key]!==data[key])){
+            popup.close();
+            reconcileMypageSalaryMonth(ym,latest);
+            if(!latest)return resetMypageSalaryDetail('선택한 월에 급여명세서가 없습니다.');
+            renderMypageSalaryDetail(latest,ym);
+            return showAlert('급여명세서가 변경됐습니다. 금액을 확인한 후 다시 인쇄해 주세요.');
+        }
+        renderMypageSalaryPrint(latest,popup,payment,seal);
+    }catch(error){popup?.close();if(current())showAlert(error?.message?.startsWith('ERP_ASSET_')?'인쇄 도구를 불러오지 못했습니다. 다시 시도해 주세요.':/^(MYPAGE_|SALARY_READ_)/.test(error?.message||'')?'급여명세서를 다시 확인한 뒤 인쇄해 주세요.':error?.message||'인쇄 화면을 열지 못했습니다.');}
     finally{printSalaryPopup.pending=false;}
 }
 
