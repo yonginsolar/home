@@ -35,6 +35,7 @@
     POINTS_OFFICE_TODAY_ONLY:'사무실 방문은 한국시간 기준 오늘만 신청할 수 있어요. 화면을 다시 열어 주세요.',
     POINTS_REVIEW_FIRST:'이미 신청한 활동이 있어요. 신청 검토에서 처리해 주세요.',
     POINTS_APPLICATION_CHANGED:'신청 상태가 바뀌었어요. 다시 조회해 주세요.',
+    POINTS_REVIEW_REQUIRED:'정정 필요 건이 있습니다. 실제 이체한 경우 해당 조합원만 개별 확인해 주세요.',
     POINTS_SETTLEMENT_CHANGED:'미지급 내역이 바뀌었어요. 실제 지급한 내역과 다시 대조해 주세요.',
     POINTS_RECORD_ACTUAL_PAYMENT:'지급 예정일 이후 실제 지급한 날짜를 입력해 주세요.',
     POINTS_EXPENSE_ACCOUNT_REQUIRED:'회계 비용 계정을 선택해 주세요.',
@@ -140,7 +141,8 @@
     const [number,name,amount,status,refs,txn]=headers.map(names=>names.map(v=>cols.indexOf(v)).filter(i=>i>=0));
     const get=(row,list)=>list.map(i=>key(row[i])).find(Boolean)||'';
     const count={ref:0,other:0,used:0,excluded:0}, chosen=new Map(), matched=new Map(), seen=new Map();
-    const ready=batch.items.filter(row=>row.status==='ready');
+    // Resolve identity against the entire batch, including already paid namesakes.
+    const members=batch.items;
     const body=rows.slice(1).filter(row=>row.some(v=>key(v)));
     for(const row of body){const t=get(row,txn);if(t)seen.set(t,(seen.get(t)||0)+1);}
     const good=new Set(['성공','완료','이체완료','입금완료','처리완료','정상','정상처리','지급완료','success','completed','paid']);
@@ -156,9 +158,13 @@
       if(!evidence.length){count.ref++;continue;}
       if(evidence.some(x=>!expected.has(x))){count.other++;continue;}
       const memberNo=get(row,number), memberName=get(row,name);
-      const candidates=ready.filter(p=>memberNo?key(p.number)===memberNo:memberName&&key(p.name)===memberName);
+      const candidates=members.filter(p=>memberNo?key(p.number)===memberNo:memberName&&key(p.name)===memberName);
+      const fullName=get(row,name.filter(i=>['성명','이름'].includes(cols[i])));
+      if(candidates.length!==1||candidates[0].status!=='ready'||candidates[0].referral_review||(fullName&&fullName!==key(candidates[0].name))){
+        count.excluded++;continue;
+      }
       const money=get(row,amount).replace(/원$/,'').trim();
-      if(candidates.length!==1||!/^\d+$|^\d{1,3}(?:,\d{3})+$/.test(money)||Number(money.replaceAll(',',''))!==Number(candidates[0].points)){count.excluded++;continue;}
+      if(!/^\d+$|^\d{1,3}(?:,\d{3})+$/.test(money)||Number(money.replaceAll(',',''))!==Number(candidates[0].points)){count.excluded++;continue;}
       const bankId=get(row,txn);
       if(bankId&&(seen.get(bankId)>1||used.has(bankId))){count.used++;continue;}
       const id=candidates[0].member_id, times=(matched.get(id)||0)+1;
@@ -283,7 +289,7 @@
         retry.hidden=true;refreshPending.hidden=false;
         if(outcome.type==='rejected'){
             const e=outcome.error;
-            if(visited==='settlement'&&['POINTS_BAD_PERIOD','POINTS_SETTLEMENT_CHANGED','POINTS_SETTLEMENT_CYCLE_CHANGED','POINTS_SETTLEMENT_CYCLE_LOCKED','POINTS_CYCLE_UNEXPECTED_SCHEDULE','POINTS_PAYOUT_WORKFLOW_NOT_ACTIVE','POINTS_PAYOUT_APPROVAL_REQUIRED'].includes(e?.message)){
+            if(visited==='settlement'&&['POINTS_BAD_PERIOD','POINTS_REVIEW_REQUIRED','POINTS_PAYOUT_NOT_READY','POINTS_BATCH_NOT_CANCELLABLE','POINTS_SETTLEMENT_CHANGED','POINTS_SETTLEMENT_CYCLE_CHANGED','POINTS_SETTLEMENT_CYCLE_LOCKED','POINTS_CYCLE_UNEXPECTED_SCHEDULE','POINTS_PAYOUT_WORKFLOW_NOT_ACTIVE','POINTS_PAYOUT_APPROVAL_REQUIRED'].includes(e?.message)){
               await refreshSettlement?.();
               if(!live())return;
             }
@@ -602,7 +608,9 @@
         const paidOn=input('date',{max:meta.today,'aria-label':'실제 지급일'});
         paidOn.value=meta.today;
         let quote=null,selected=new Set(),readPeriod=()=>null,readController=null,queryControl=null;
+        let refreshPaid=null;
         clear=()=>{
+          refreshPaid=null;
           ++ticket;readController?.abort();readController=null;
           quote=null;selected.clear();total.textContent='';buttonSet.hidden=true;result.replaceChildren();paid.replaceChildren();
           for(const node of [periodStatus,unpaidStatus,paidStatus])showStatus(node,'');
@@ -680,18 +688,30 @@
               quote=paidReady&&summary ? summary : null;
               buttonSet.hidden=!quote?.due||!quote?.count;
             };
+            let paidVersion=0;
             async function readSection(action,node,apply){
+              const reading=action==='paid'?++paidVersion:null;
+              const activeRead=()=>live()&&(reading===null||reading===paidVersion);
               try{
                 const data=await request(action,requested,controller.signal);
-                if(!live())return;
+                if(!activeRead())return;
                 apply(data);showStatus(node,'');syncActions();
-              }catch(e){if(live()&&e?.message!=='STALE'){
+              }catch(e){if(activeRead()&&e?.message!=='STALE'){
                 const label=action==='settlement'?'미지급':'지급 완료';
                 showStatus(node,label+(e?.code==='ERP_READ_TIMEOUT'
                   ?' 내역 조회가 지연되고 있어요. 조회 버튼으로 다시 확인해 주세요.'
                   :' 내역을 불러오지 못했어요. 조회 버튼으로 다시 확인해 주세요.'),'danger');
               }}
             }
+            refreshPaid=batch=>{
+              if(!live()||(batch&&!samePeriod(batch,requested)))return;
+              paidReady=false;paid.replaceChildren();syncActions();
+              showStatus(paidStatus,'지급 완료 내역을 불러오는 중…');
+              return readSection('paid',paidStatus,data=>{
+                summaryList(paid,data.rows,row=>el('span',[row.effective_on,person(row),num(row.points)+'원',row.referral_review?'지급 완료 · 정정 필요':'지급 완료'].join(' · '),row.referral_review?'text-danger fw-semibold':''));
+                paidReady=true;
+              });
+            };
             await Promise.all([
               readSection('settlement',unpaidStatus,data=>{
                 paidOn.min=data.due_on;
@@ -699,10 +719,7 @@
                 selected=checklist(result,data.rows,row=>el('span',person(row)+' · '+num(row.points)+'원','text-break'));
                 summary=data;
               }),
-              readSection('paid',paidStatus,data=>{
-                summaryList(paid,data.rows,row=>el('span',[row.effective_on,person(row),num(row.points)+'원','지급 완료'].join(' · ')));
-                paidReady=true;
-              })
+              refreshPaid()
             ]);
           }catch(e){if(live()&&e?.message!=='STALE')periodMessage(renderedError(e),'danger');}
           finally{if(readController===controller)readController=null;}
@@ -785,13 +802,24 @@
           const heading=el('div',null,'d-flex flex-wrap gap-2 align-items-center mb-2');
           heading.append(el('strong',b.title),el('span',payoutStatuses[b.status]||b.status,'badge text-bg-light'));
           card.append(heading,el('p',num(b.member_count)+'명 · '+num(b.total_points)+'원'+(b.approval_id?' · 전자결재 #'+b.approval_id:''),'small mb-2'));
+          const items=b.items||[];
+          const flagged=items.filter(i=>i.referral_review);
+          if(flagged.length){
+            heading.append(el('span','정정 필요 '+num(flagged.length)+'명','badge text-bg-danger'));
+            for(const i of flagged){
+              const review=i.referral_review;
+              const issue=[review.approval?'가입 승인 취소':'',review.deposit?'최초 출자금 납입 기준 미충족':''].filter(Boolean).join(' · ');
+              card.append(el('p',[person(i),'추천 '+num(review.points)+'P',issue,i.status==='paid'?'지급 완료':'미지급'].join(' · '),'small text-danger text-break mb-2'));
+            }
+          }
           if(b.status==='confirmed'){
             card.append(group(button('지출결의 작성하기',()=>{if(isCurrent())approvalHost?.openPayoutDraft(b.id);},'btn btn-primary btn-sm'),
               button('확정 취소',()=>{if(isCurrent())void write('cancel_settlement_batch',{batch_id:b.id},'정산 확정을 취소했어요.',
                 async()=>{await Promise.all([load(),loadBatches()]);},'이 정산 확정을 취소할까요?');})));
           }
-          const ready=(b.items||[]).filter(x=>x.status==='ready');
-          if(['payment_ready','partially_paid'].includes(b.status)&&ready.length){
+          const ready=items.filter(x=>x.status==='ready'&&!x.referral_review);
+          const manual=flagged.filter(x=>x.status==='ready');
+          if(['payment_ready','partially_paid'].includes(b.status)&&(ready.length||manual.length)){
             const list=el('div'), matchLabel=el('div',null,'text-muted small mb-2'), idx=new Map();
             const actionDate=input('date',{min:b.min_paid_on,max:meta.today});actionDate.value=meta.today;
             let bankIds=new Map(), excelBusy=false;
@@ -805,23 +833,34 @@
               try{
                 const xlsx=await sheet();if(!isCurrent())return;
                 const data=await request('settlement_payout_export',{batch_id:b.id});if(!isCurrent())return;
+                if(!Array.isArray(data.rows)||!data.rows.length){
+                  statusText('이체 명단에 포함할 대상이 없어요. 정산 내역을 다시 확인해 주세요.','danger');
+                  return loadBatches();
+                }
                 const rows=[['배치ID','지급참조','조합원번호','성명','지급액','은행명','계좌번호','예금주','상태']];
                 for(const item of data.rows||[])rows.push([b.id,b.payout_ref,item.number,item.name,item.points,item.bank_name,item.account_number,item.account_holder,''].map(excelSafe));
                 const wb=xlsx.utils.book_new();
                 xlsx.utils.book_append_sheet(wb,xlsx.utils.aoa_to_sheet(rows),'지급 명단');
                 xlsx.writeFile(wb,'포인트-지급명단-'+b.period_start+'.xlsx');
+                if(data.excluded_count)statusText('정정 필요 '+num(data.excluded_count)+'명을 제외한 '+num(data.rows.length)+'명 명단입니다.');
+                if(data.excluded_count!==manual.length||data.rows.length!==ready.length)await loadBatches();
               }catch(e){if(isCurrent())statusText(renderedError(e),'danger');}finally{excelBusy=false;}
             });
             const upload=input('file',{accept:'.xlsx,.xls,.csv'});
             upload.addEventListener('change',async()=>{
               const file=upload.files?.[0];upload.value='';
               if(!file||!isCurrent()||excelBusy)return;
+              bankIds.clear();matchLabel.textContent='';
+              for(const check of idx.values())check.checked=false;
               if(file.size>8*1024*1024)return statusText('이체 결과 파일은 8MB 이하로 올려 주세요.','danger');
               excelBusy=true;
               try{
                 const xlsx=await sheet(), bytes=await file.arrayBuffer();if(!isCurrent())return;
                 const wb=xlsx.read(bytes,{type:'array',raw:true,sheetRows:4001});
-                const rows=xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:'',blankrows:false});
+                const ws=wb.Sheets[wb.SheetNames[0]];
+                if(ws?.['!fullref']&&xlsx.utils.decode_range(ws['!fullref']).e.r>=4001)
+                  return statusText('이체 결과는 한 파일에 4,000건까지 확인할 수 있어요.','danger');
+                const rows=xlsx.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:false});
                 const result=matchPayoutSheet(rows,b,used);bankIds=result.chosen;
                 for(const [id,check] of idx)check.checked=bankIds.has(id);
                 const n=result.count;
@@ -838,7 +877,8 @@
                 }
               });
               const label=el('label',null,'list-group-item d-flex gap-2 align-items-center small');
-              label.append(check,el('span',person(row)+' · '+num(row.points)+'원','text-break'));list.append(label);
+              label.append(check,el('span',person(row)+' · '+num(row.points)+'원','text-break'));
+              list.append(label);
             }
             list.className='list-group mb-2';list.style.maxHeight='20rem';list.style.overflowY='auto';
             const all=button('모두 선택',()=>{
@@ -846,19 +886,37 @@
               const toggle=selected<Math.min(300,idx.size);
               [...idx.values()].forEach((node,i)=>{node.checked=toggle&&i<300;});
             });
-            card.append(controlRow(download,inlineField('이체 결과 엑셀로 일괄 선택',upload)),matchLabel,group(all),list,
-              controlRow(inlineField('실제 지급일',actionDate),button('선택 일괄 지급 완료',()=>{
+            const refreshPayout=()=>Promise.all([loadBatches(),refreshPaid?.(b)]);
+            if(ready.length)card.append(controlRow(download,inlineField('이체 결과 엑셀로 일괄 선택',upload)),matchLabel,group(all),list);
+            const controls=controlRow(inlineField('실제 지급일',actionDate));
+            if(ready.length)controls.append(button('선택 일괄 지급 완료',()=>{
                 if(!isCurrent()||excelBusy)return;
                 const ids=[...idx].filter(([,c])=>c.checked).map(([id])=>id).sort();
                 if(!ids.length||!actionDate.value||!actionDate.checkValidity())return statusText(errors.POINTS_RECORD_ACTUAL_PAYMENT,'danger');
                 const bankRefs=Object.fromEntries(ids.filter(id=>bankIds.get(id)).map(id=>[id,bankIds.get(id)]));
                 const amount=ready.filter(row=>ids.includes(row.member_id)).reduce((acc,row)=>acc+Number(row.points),0);
                 void write('complete_settlement_payout',{batch_id:b.id,member_ids:ids,on:actionDate.value,confirmed:true,bank_tx_refs:bankRefs},
-                  '지급 완료를 기록했어요.',loadBatches,actionDate.value+'에 실제 이체한 '+num(ids.length)+'명 · '+num(amount)+'원을 지급 완료로 기록할까요?');
-              },'btn btn-primary btn-sm')));
+                  '지급 완료를 기록했어요.',refreshPayout,actionDate.value+'에 실제 이체한 '+num(ids.length)+'명 · '+num(amount)+'원을 지급 완료로 기록할까요?');
+              },'btn btn-primary btn-sm'));
+            card.append(controls);
+            if(manual.length)card.append(el('p','정정 필요 건은 이체 명단과 일괄 선택에서 제외됩니다.','text-muted small mb-2'));
+            for(const row of manual){
+              const label=person(row)+' · '+num(row.points)+'원';
+              const record=button('이미 이체한 건 기록',()=>{
+                if(!isCurrent()||excelBusy)return;
+                if(!actionDate.value||!actionDate.checkValidity())return statusText(errors.POINTS_RECORD_ACTUAL_PAYMENT,'danger');
+                const on=actionDate.value;
+                void write('complete_settlement_payout',{batch_id:b.id,member_ids:[row.member_id],on,confirmed:true,
+                  review_confirmed:true,review_item_id:row.id,review_amount:row.points},
+                  '지급 완료를 기록했어요.',refreshPayout,
+                  on+'에 '+label+'을 실제로 이체했나요? 이 한 건만 지급 완료로 기록하고 정정 필요 표시는 유지합니다.');
+              });
+              record.setAttribute('aria-label',label+' 이미 이체한 건 기록');
+              card.append(group(el('span',label,'small text-break'),record));
+            }
           }
           if(b.accrual_journal_trans_id)card.append(el('p','미지급금 전표 · '+b.accrual_journal_trans_id,'small text-break mb-1'));
-          for(const row of (b.items||[]).filter(i=>i.status==='paid'))
+          for(const row of items.filter(i=>i.status==='paid'))
             card.append(el('div',[row.paid_on,person(row),num(row.points)+'원',row.payment_journal_trans_id].filter(Boolean).join(' · '),'small text-break'));
           return card;
         }
@@ -987,5 +1045,5 @@
     }
     return Object.freeze({enter,leave});
   }
-  root.HwaseongActivityPoints=Object.freeze({version:'9.0.3',mount,clearPendingForOtherOwners});
+  root.HwaseongActivityPoints=Object.freeze({version:'9.0.4',mount,clearPendingForOtherOwners});
 })(window);

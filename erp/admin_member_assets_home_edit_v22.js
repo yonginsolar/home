@@ -260,8 +260,8 @@
         return root.HcrecReferralWorkspace;
     }
     async function ensureHwaseongActivityPoints(){
-        await ensureAsset('HWASEONG_ACTIVITY_POINTS',{src:new URL('../shared/activity_points_v9.js?v=cf-41d2cda60f3b2f0fb0302807660e66f4',document.baseURI).href,
-            integrity:'sha384-MCo6gdXDQs0KQBqotoMbQkqIAyJ/KavIBq0kTxgr5vN0ZfTUrtBffGJiWQUnsQ+4'},()=>root.HwaseongActivityPoints?.version==='9.0.3');
+        await ensureAsset('HWASEONG_ACTIVITY_POINTS',{src:new URL('../shared/activity_points_v9.js?v=cf-69a32d97b0a692778bc2fe2d40b37c3d',document.baseURI).href,
+            integrity:'sha384-iwJ7F0+clZQnvTD8VsrC8Mvi6RcYuxQCGmOiLCOSAM7oUbpsdGYWqYK7cqT2mTnO'},()=>root.HwaseongActivityPoints?.version==='9.0.4');
         return root.HwaseongActivityPoints;
     }
     async function ensurePointsQr(){
