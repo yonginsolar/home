@@ -156,7 +156,7 @@
            if(!live(x)||!x.edit||getWaiting(x)||keyword.value.trim()!==term)return;
            if(x.edit.some(q=>q.id===p.id)){say('이미 선택한 조합원이에요.');return;}
            if(x.data.multiple&&x.edit.length===5){say('추천인은 다섯 명까지 선택할 수 있어요.');return;}
-           x.edit=x.data.multiple?[...x.edit,p]:[p];keyword.value='';results.replaceChildren();renderChosen(x);keyword.focus({preventScroll:true});say('');
+           x.edit=x.data.multiple&&x.data.referral_limit!==1?[...x.edit,p]:[p];keyword.value='';results.replaceChildren();renderChosen(x);keyword.focus({preventScroll:true});say('');
          });results.append(b);
        }
        say(v.more?'결과가 많아요. 이름이나 조합원번호로 좁혀 주세요.':results.childElementCount?'':'검색 결과가 없어요.');

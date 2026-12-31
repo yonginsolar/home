@@ -46,6 +46,7 @@
    }
    const say=text=>{status.textContent=text;};
    const joint=x=>!!chips&&mode(x?.context)==='joint';
+   const limit=x=>x?.context?.platform_features?.referral_limit===1?1:5;
    const identity=r=>r.name.normalize('NFKC').replace(/\s+/gu,'').toLocaleLowerCase('ko-KR')+'|'+r.phone_last4;
    function renderChips(){
      chips.replaceChildren();
@@ -69,10 +70,10 @@
      list.hidden=!list.childElementCount;
      search.setAttribute('aria-busy',String(busy));
      if(chips){
-       label.textContent=isJoint?'추천인 (선택)':'추천인 (선택사항)';
+       label.textContent=isJoint?(limit(x)===1?'추천인 (선택 · 1명)':'추천인 (선택)'):'추천인 (선택사항)';
        line.hidden=isJoint&&selected.length>0&&!adding;
        chips.hidden=!isJoint||!selected.length;
-       add.hidden=!isJoint||!selected.length||selected.length>=5||adding;
+       add.hidden=!isJoint||!selected.length||selected.length>=limit(current())||adding;
        add.disabled=!!pending;
        for(const button of chips.children)button.disabled=!!pending;
      }
@@ -106,7 +107,7 @@
          if(scopeKey!==key(current())||revision!==at||term!==inputName(name.value))return;
          if(expires<=Date.now()){reset();say('검색 결과가 만료됐어요. 다시 검색해 주세요.');render();return;}
          if(joint(current())){
-           if(read()||selected.length>=5)return;
+           if(read()||selected.length>=limit(current()))return;
            if(selected.some(x=>x.key===identity(r))){say('이미 선택한 추천인이에요.');return;}
            const shouldFocus=document.activeElement===b||list.contains(document.activeElement);
            selected.push({key:identity(r),id:r.selection,name:r.name,expires});
@@ -197,6 +198,8 @@
      const x=current(),term=inputName(value);
      if(!x)return null;
      if(read(x))return {blocked:'이전 신청의 접수 여부를 먼저 확인해 주세요.'};
+     if(joint(x)&&limit(x)===1&&(selected.length>1||(!selected.length&&/[,，、;；/|]/u.test(term))))
+       return {blocked:'추천인은 한 명만 입력해 주세요.'};
      if(joint(x)&&selected.length){
        if(selected.some(x=>x.expires<=Date.now()))return {blocked:'검색 시간이 지난 추천인을 빼고 다시 찾아 주세요.'};
        const id=(retry?.kind==='name'&&retry.owner===owner(x)?retry.id:null)||root.crypto?.randomUUID?.();
@@ -220,7 +223,7 @@
        if(!event.repeat&&!search.disabled)void lookup();
      }
    });
-   add?.addEventListener('click',()=>{if(!joint(current())||selected.length>=5||read())return;
+   add?.addEventListener('click',()=>{if(!joint(current())||selected.length>=limit(current())||read())return;
      adding=true;name.value='';reset();render();name.focus();
    });
    search.addEventListener('click',()=>void lookup());receipt.addEventListener('click',()=>void recover());

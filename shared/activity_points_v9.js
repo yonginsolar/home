@@ -295,7 +295,7 @@
         if(live())statusText(typeof message==='function'?message(outcome.result):message,'success');
       } finally {if(current(v)){busy=false;if(refreshPending)refreshPending.hidden=!pendingByScope.get(key);}}
     }
-    const label=code=>code==='yongin_direct'?'직접 입력':rates.get(code)?.label||'활동';
+    const label=code=>code==='yongin_direct'?'직접 입력':rates.get(code)?.label||(code==='referral'?'신규 가입 소개':'활동');
     function directCreditForm(){
       const on=input('date',{min:meta.starts_on,max:meta.today});on.value=meta.today;
       const amount=input('number',{min:'1',max:'10000000',step:'1',inputmode:'numeric'});

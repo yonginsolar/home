@@ -297,7 +297,7 @@
             if(x.draft.chosen.some(p=>p.id===row.id))x.draft.chosen=x.draft.chosen.filter(p=>p.id!==row.id);
             else{
               if(x.draft.chosen.length===5){x.info.textContent='추천인은 다섯 명까지 선택할 수 있어요.';return;}
-              x.draft.chosen=[...x.draft.chosen,row];
+              x.draft.chosen=x.row.referral_limit===1?[row]:[...x.draft.chosen,row];
             }
             renderSelected(x);
           }else x.draft.selected=row;
