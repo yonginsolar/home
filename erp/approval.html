@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.240 | 직원 관리의 귀속월·급여 초안 연결과 확정자료 대조 -->
+<!-- Version: v1.2.241 | 직원 관리의 귀속월·급여 초안 연결과 확정자료 대조 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v13.js?v=cf-0061beb96ceb48335643b5a722d63519" integrity="sha384-FFsNxkPrjLIAB7kOeyf7V0QLptiW55THQ3WMlXG/LMJj0Fe8aMdXpoSr4wu6X6Nt" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.240 | approval.html');</script>
+  <script>console.log('[Version] v1.2.241 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -22240,7 +22240,19 @@ async function loadTodoList(options = {}) {
     return todoCache;
 }
 
+function showOverdueApprovals(target,rows,tab){
+    if(!approvalOverdueTab||approvalOverdueTab!==tab)return rows;
+    const box=document.createElement('div');box.className='mb-2';box.dataset.overdueFilter=tab;
+    target.parentElement?.querySelector('[data-overdue-filter]')?.remove();
+    const reset=document.createElement('button');reset.type='button';reset.className='btn btn-link btn-sm';reset.textContent='전체 보기';
+    reset.onclick=()=>{approvalOverdueTab='';box.remove();const url=new URL(location.href);url.searchParams.delete('work');history.replaceState(history.state,'',url);
+        if(tab==='pending')renderPendingList();else renderApprovalTodo(target,todoCache);};
+    box.append('장기 미결 결재 · 14일 경과 ',reset);target.before(box);
+    return rows.filter(r=>Date.parse(r.created_at)<Date.now()-14*86400000&&(tab==='pending'||String(r.drafter_id)!==String(myInfo.emp_id)));
+}
+var approvalOverdueTab=new URLSearchParams(location.search).get('work')==='overdue'?new URLSearchParams(location.search).get('tab'):'';
 function renderApprovalTodo(target, list, state = 'ready') {
+    if(state==='ready')list=showOverdueApprovals(target,list,'todo');
     const root = document.getElementById('approvalInbox');
     if (!window.ApprovalWorkspaceUi || !root || window.ExpoRuntimeBridge) {
         if (root && !root.hidden) {
@@ -22360,7 +22372,7 @@ async function loadCancelReasonMap(docIds) {
 function renderPendingList() {
     const el = document.getElementById("pendingList");
     if (!el) return;
-    renderDocs(el, pendingSubmissionCache, false);
+    renderDocs(el,showOverdueApprovals(el,pendingSubmissionCache,'pending'),false);
 } // End of renderPendingList
 
 function getHistorySearchKeyword() {

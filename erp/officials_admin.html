@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.54 | 임원 등록 검색어 변경 및 자동 임기 종료일 갱신 -->
+<!-- Version: v1.0.55 | 임원 등록 검색어 변경 및 자동 임기 종료일 갱신 -->
 <html lang="ko">
 <head>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -14,7 +14,7 @@
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[버전] v1.0.54 | 임원 관리');</script>
+  <script>console.log('[버전] v1.0.55 | 임원 관리');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -2611,7 +2611,9 @@
         return false;
       }
       const nextScope=JSON.stringify([committeeAuthId,currentCoopId]);
+      if(!canUseOfficialRecords())document.querySelector('[data-resolution]')?.remove();
       if (officialScope && officialScope!==nextScope) {
+        document.querySelector('[data-resolution]')?.remove();
         signatureController?.clear();
         officialCatalogReady=false;clearOfficialRoster();
         document.getElementById('officialShowEnded').checked=false;
@@ -3366,12 +3368,23 @@
       toggleManualOfficialIdentityFields();
     });
 
+    function showResolutionHint(options){
+ if(!new URLSearchParams(location.search).has('sourceMeetingId'))return;
+ if(window.CoopResolutionHint)return void window.CoopResolutionHint(options);
+ const el=document.createElement('script');
+ el.src='/erp/meeting_followup_hint.js?v=cf-031132a931e35e52e0d175580d388e46';el.integrity='sha384-fEX3wruJ5tucgBWC6S+9c6aJHLrUA9zZ6NI49YhwWI4HsnZbWA/pMdtZX5K7+qXs';el.crossOrigin='anonymous';
+ el.onload=()=>void window.CoopResolutionHint(options);
+ el.onerror=()=>{if(!options.valid())return;const b=document.createElement('button');b.type='button';b.textContent='의결 내역 다시 확인';b.dataset.resolution='';b.onclick=()=>{b.remove();showResolutionHint(options);};options.root.prepend(b);};
+ document.head.append(el);
+}
     async function init() {
       const ok = await ensureAccess(true);
       if (!ok) return;
       syncOfficialWriteControls();
       syncOfficialTabs();
       const initialSignature=(requestedSignature || !officialDataAuthorized) && canUseStandaloneSignatureAdmin();
+      const hintScope=officialScope;
+      if(!initialSignature&&officialDataAuthorized)showResolutionHint({client:_supabase,root:document.getElementById('officialRecordsArea'),valid:()=>officialDataAuthorized&&hintScope===officialScope});
       const initialRead=initialSignature?selectSignaturePreparation():officialDataAuthorized?selectOfficialArea(false):null;
       const initialTab=committeeTabRevision;
       const requestId=new URLSearchParams(window.location.search).get('resignationRequest')||'';
@@ -3383,7 +3396,7 @@
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
         ++committeeTabRevision;++officialWriteRevision;
-        officialDataAuthorized=false;officialScope='';committeeAuthId='';
+        document.querySelector('[data-resolution]')?.remove();officialDataAuthorized=false;officialScope='';committeeAuthId='';
         cancelInitialResignationOpen();
         syncIndividualOfficialReceipt();
         syncExternalDirectorContext();

@@ -280,7 +280,7 @@ export async function mountAssemblyFollowup({rpc,id,body,current,requested=false
  load.onclick=async()=>{
   if(load.disabled||!current())return;load.disabled=true;note.textContent='';
   try {
-   const {data,error}=await call('followups');
+   const {data,error}=await rpc('erp_meeting_followups',{p_minute_id:id});
    if(!current())return;if(error)throw error;
    if(!Array.isArray(data))throw Error('ASSEMBLY_RESULTS_INVALID');
    load.remove();
@@ -289,15 +289,24 @@ export async function mountAssemblyFollowup({rpc,id,body,current,requested=false
     const item=document.createElement('p'),name=document.createElement('strong');
     name.textContent=row.title+' · ';item.append(name);
     const anchor=document.createElement('a');
+    if(!/^[a-f0-9-]{36}$/.test(id)||!/^[a-f0-9]{32}$/.test(row.key))throw Error('ASSEMBLY_RESULTS_INVALID');
+    const source='?sourceMeetingId='+id+'&sourceAgenda='+row.key;
     if(row.kind==='refund'){
      anchor.href='/erp/admin_member.html?scope=member_admin&tab=funds-manage';anchor.textContent='출자금 환급 관리 열기';item.append(anchor);
     }else if(row.kind==='report'){
-     anchor.href='/erp/registry.html?kind=charter';anchor.textContent='시청 변경신고 열기';item.append(anchor);
+     anchor.href='/erp/registry.html'+source;anchor.textContent='시청 변경신고 열기';item.append(anchor);
     }else if(row.kind==='registry'){
+     if(['officer','chair'].includes(row.type)){
+      const officials=document.createElement('a');officials.href='/erp/officials_admin.html'+source;officials.textContent='임원 관리 열기';
+      item.append(officials,' · ');
+     }
+     anchor.href='/erp/registry.html'+source;
+     anchor.textContent='등기·변경신고 열기';item.append(anchor);
      const topic=row.type==='charter_name'?'name':row.type==='charter_purpose'?'purpose':'';
-     anchor.href=topic?'/erp/registry_guide.html?topic='+topic:'/erp/registry_hub.html';
-     anchor.textContent=topic==='name'?'조합 명칭 변경등기 열기':topic==='purpose'?'사업 목적 변경등기 열기':'등기·변경신고 열기';
-     item.append(anchor);
+     if(topic){
+      const guide=document.createElement('a');guide.href='/erp/registry_guide.html?topic='+topic;
+      guide.textContent=topic==='name'?'조합 명칭 변경등기 안내':'사업 목적 변경등기 안내';item.append(' · ',guide);
+     }
     }
     pane.append(item);
    }

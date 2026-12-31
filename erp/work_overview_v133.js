@@ -1,4 +1,4 @@
-/* v1.4.2 — Separate pending extra capital from other member requests. */
+/* v1.4.3 — Separate pending extra capital from other member requests. */
 (function (host) {
  'use strict';
  const links = Object.freeze({
@@ -6,6 +6,8 @@
   contract_target:['근로계약 대상 확인 필요',''],contract_missing:['계약 미등록',''],
   contract_terms:['근로조건 입력 필요',''],contract_signatures:['계약 서명 대기',''],
   badge_reply:['뱃지 제안에 새 답변',''],assembly_audit:['감사에게 결산보고서 제출',''],
+  minutes_due:['미마감 회의','/minutes/meeting_workspace'],approval_due:['장기 미결 결재','approval?tab=pending&work=overdue'],
+  insurance_due:['4대보험 정산대기','accounting?work=insurance'],documents_due:['만료 임박·경과 조합 서류','/minutes/minutes_view?erpWorkspace=documents&tab=CORPORATE'],
   approval:['내 결재 대기','approval?tab=todo'], signup:['신규 가입 승인 대기','admin_member?scope=member_admin&tab=members&sub=signup-pending'],
   extra_capital:['추가 출자(증좌) 신청 대기','admin_member?scope=member_admin&tab=applications&sub=extra-pending'],
   member:['처리 대기 조합원 신청','admin_member?scope=member_admin&tab=applications&sub=pending-all'],
@@ -123,7 +125,7 @@
      const q=home?options.client.rpc('erp_get_home_dashboard_snapshot'):options.client.rpc('erp_get_work_overview_assembly',{p_section:requested});
      // Existing tabs reject unknown task keys. Advertise support on this request only.
      const sdk=q.headers?.get?.('x-client-info');
-     if(sdk&&q.setHeader)q.setHeader('x-client-info',sdk+'; tasks=extra_capital');
+     if(sdk&&q.setHeader)q.setHeader('x-client-info',sdk+'; tasks=extra_capital; audit=1');
      return q.abortSignal?q.abortSignal(controller.signal):q;
     });
     const response=await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('READ_TIMEOUT'));},dashboard?10000:15000);})]);
@@ -146,7 +148,7 @@
    // A response that outlived its permission must not restore the old badge.
    for(const item of data.items){
     if(item.key==='extra_capital'&&!canReadMembers)throw Error('SCOPE_CHANGED');
-    if(!['approval','signup','extra_capital','member','insurance','receipts','inventory','material','tax','contract_target','contract_missing','contract_terms','contract_signatures','badge_reply','assembly_audit'].includes(item.key)||keys.has(item.key)||!Number.isSafeInteger(item.count)||item.count<0)throw Error('COUNT_UNAVAILABLE');
+    if(!['approval','signup','extra_capital','member','insurance','receipts','inventory','material','tax','contract_target','contract_missing','contract_terms','contract_signatures','badge_reply','assembly_audit','minutes_due','approval_due','insurance_due','documents_due'].includes(item.key)||keys.has(item.key)||!Number.isSafeInteger(item.count)||item.count<0)throw Error('COUNT_UNAVAILABLE');
     keys.add(item.key);total+=item.count;
    }
    if(!Number.isSafeInteger(total))throw Error('COUNT_UNAVAILABLE');
@@ -209,7 +211,22 @@
     if(revision===changeRevision)setupVisibility(data.setup,ticket,true,data);
     if(revision===changeRevision&&counts(data,ticket)){
      if(dashboard)cache?.writeWorkspaceSummary(summaryTicket,data);
-     if(dashboard)dashboard.set(data);
+     if(dashboard){
+      for(const item of data.items){
+       if(item.key==='insurance_due'){
+        if(![item.prepaid,item.payable].every(Number.isSafeInteger))throw Error('COUNT_UNAVAILABLE');
+        taskActions.insurance_due.label='4대보험 정산대기 · 선급 '+item.prepaid.toLocaleString('ko-KR')+'원 · 미지급 '+item.payable.toLocaleString('ko-KR')+'원';
+       }
+       if(item.key==='approval_due'){
+        if(![item.own,item.inbox].every(x=>Number.isSafeInteger(x)&&x>=0)||item.own+item.inbox!==item.count)throw Error('COUNT_UNAVAILABLE');
+        const own=links.approval_due[1],inbox='approval?tab=todo&work=overdue';
+        taskActions.approval_due.href=item.own?own:inbox;
+        taskActions.approval_due.run=item.own&&item.inbox?()=>{if(current())showList(links.approval_due[0],[
+         {label:'내 기안 '+item.own+'건',href:own},{label:'내 결재 '+item.inbox+'건',href:inbox}],'tasks');}:null;
+       }
+      }
+      dashboard.set(data);
+     }
      else if(panel.root.open&&ticket===lastTaskTicket)await panel.load(true);
      else if(!panel.hasRows())panel.status.textContent=data.items.some(item=>item.count>0)?'대기 건수를 확인했습니다. 펼치면 목록을 볼 수 있습니다.':'현재 확인할 대기 업무가 없습니다.';
     }
@@ -589,7 +606,8 @@
       const row=el('div','d-flex align-items-center justify-content-between gap-3 border rounded p-2');
       const audit=item.key==='assembly_audit';
       if(audit&&(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.package_id)||!Number.isSafeInteger(item.remaining)||item.count!==1))throw new Error('UNKNOWN_ITEM');
-      const href=audit?assemblyAuditHref(item.package_id):entry[1];
+      const overdue=item.key==='approval_due',todo='approval?tab=todo&work=overdue';
+      const href=audit?assemblyAuditHref(item.package_id):overdue&&!item.own?todo:entry[1];
       const choose=['receipts','material','badge_reply'].includes(item.key)||item.key.startsWith('contract_');
       const link=el(choose?'button':'a',choose?'btn btn-link text-start p-0 text-decoration-none':'text-decoration-none',entry[0]);
       if(choose){link.type='button';link.onclick=()=>{
@@ -599,7 +617,15 @@
         const targets=(item.targets||[]).filter(x=>x.event_id==='unassigned'||/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x.event_id));
         showList(entry[0],targets.map(x=>({label:String(x.label)+' · '+Number(x.count).toLocaleString('ko-KR')+'건',href:'festival_receipts?work='+item.key+'&event='+encodeURIComponent(x.event_id)})),section);
       };}else link.href=href;
-      row.append(link);
+      if(overdue&&item.own&&item.inbox){
+       const group=el('div','d-flex flex-wrap gap-2');link.textContent+=' · 내 기안 '+item.own+'건';
+       const other=el('a','text-decoration-none','내 결재 '+item.inbox+'건');other.href=todo;
+       group.append(link,other);row.append(group);
+      }else row.append(link);
+      if(item.key==='insurance_due'){
+       const info=el('small','d-block text-body-secondary','선급 '+Number(item.prepaid).toLocaleString('ko-KR')+'원 · 미지급 '+Number(item.payable).toLocaleString('ko-KR')+'원');
+       link.append(info);
+      }
        if(!Number.isSafeInteger(item.count)||item.count<0)throw new Error('COUNT_UNAVAILABLE');
        const deadline=audit?(item.remaining>0?'마감 '+item.remaining+'일 전':item.remaining===0?'오늘까지':'마감 '+(-item.remaining)+'일 지남'):null;
        row.append(el('span',item.count?'badge text-bg-primary':'text-muted small',deadline||(item.key==='tax'&&item.configured===false?(item.count?`${item.count.toLocaleString('ko-KR')}건 · 주기 확인`:'주기 미설정'):`${item.count.toLocaleString('ko-KR')}${item.key.startsWith('contract_')?'명':'건'}`)));

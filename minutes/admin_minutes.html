@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.129
+Version: v1.2.130
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
 Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 및 다른 접수의 선택 유지.
 -->
@@ -20,7 +20,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>문서 관리</title>
-    <script>console.log('[Version] v1.2.129 | admin_minutes.html');</script>
+    <script>console.log('[Version] v1.2.130 | admin_minutes.html');</script>
     <script src="../shared/official_notice.js?v=1.0.0"></script>
     <style>
         :root { --primary: var(--erp-ui-accent); }
@@ -4342,8 +4342,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         });
         let assemblyApiLoad;
         const loadAssemblyMinuteApi = () => {
-            const src='/minutes/assembly_minute_flow_v4.js?v=cf-bf6ae0c922fdc66e4e1b8f89668d02ce';
-            return assemblyApiLoad ||= assemblyAsset(src,'sha384-AgbMjwQVgXIX1LGrsd7U5srcEiI+Bjsade2fwXAeL/rNF1i9MzYv0wJdEBcm1oo7','module')
+            const src='/minutes/assembly_minute_flow_v4.js?v=cf-280eaf3e2c6045142ca3fb886e42a64f';
+            return assemblyApiLoad ||= assemblyAsset(src,'sha384-it3HWhD3bEr+6QH3FCoRMaC23MpoCS8jfE+hR7BKjOa2GhALFOCrTr3MK+0NlPib','module')
                 .then(()=>import(src)).catch(e=>{assemblyApiLoad=null;throw e;});
         };
         let assemblyUiRevision = 0;
@@ -5337,9 +5337,9 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     ${signatureHtml}
                 `;
                 document.getElementById('minutePreviewModal').classList.add('show');
-                if (assemblyFollowupPermission && minute.doc_type==='GENERAL_ASSEMBLY' && minute.status==='CLOSED' && minute.requires_sign
+                if (assemblyFollowupPermission && ['MINUTES','GENERAL_ASSEMBLY'].includes(minute.doc_type) && minute.status==='CLOSED' && minute.requires_sign
                     && (memberProgress ? memberProgress.complete===true : isMinuteSignatureFullyCompleted(minute, signatures.filter(s=>s.signed_at)))
-                    && document.getElementById('minutePreviewBody').querySelector('.assembly-recorded-results')) {
+                    && (minute.doc_type==='MINUTES'?String(minute.content||'').includes('data-board-result-agenda-id'):document.getElementById('minutePreviewBody').querySelector('.assembly-recorded-results'))) {
                     void loadAssemblyMinuteApi().then(api => {
                         if(current())return api.mountAssemblyFollowup({rpc:(name,args)=>supabase.rpc(name,args),id,
                             body:document.getElementById('minutePreviewBody'),current,requested:requested===true});
