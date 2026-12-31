@@ -76,11 +76,14 @@
      pending.delete(t.id);api.unlock(t.id);api.sync();return true;
    }
    function rpc(t,action){
+     if(action==='commit'&&t.payment)return api.client().rpc('erp_review_post_inventory',{
+       p_coop:t.scope.owner.coop_id,p_approval_id:Number(t.id),p_input_vat:t.vat,p_evidence_type:t.evidence,
+       p_expected:t.expected,p_request_key:t.entry.request,p_payment:t.payment});
      return api.client().rpc('accounting_asset_review_request',{p_action:action,p_approval_id:Number(t.id),
        p_request_key:t.entry.request,...(action==='commit'?{p_input_vat:t.vat,p_evidence_type:t.evidence,p_expected:t.expected}:{})});
    }
    async function settle(t,r,scope){
-     if(r?.verified!==true||r.found!==true||r.saved!==true||String(r.approval_id)!==t.id||r.request_key!==t.entry.request||
+     if((t.payment&&r?.posted!==true)||r?.verified!==true||r.found!==true||r.saved!==true||String(r.approval_id)!==t.id||r.request_key!==t.entry.request||
         !Number.isSafeInteger(r.input_vat)||r.input_vat<0||!Number.isSafeInteger(r.acquisition_cost)||r.acquisition_cost<=0||
         !['세금계산서','카드전표','현금영수증','공제하지 않음'].includes(r.evidence_type)||
         (t.row&&(r.input_vat!==t.vat||r.evidence_type!==t.evidence||r.acquisition_cost!==t.gross-t.vat)))throw Error('ASSET_REVIEW_UNVERIFIED');
@@ -88,7 +91,7 @@
      const changed=!!t.row&&api.snapshot(t.row)!==t.snapshot;
      if(!release(t))return;
      if(t.row){completed.set(t.id,t);api.accept(t.id,t.snapshot);}
-     say(t,changed?'이전 요청으로 저장됐습니다. 바꾼 값은 아직 저장되지 않았습니다.':'원가 확인값을 저장했습니다.');
+     say(t,changed?'이전 요청으로 저장됐습니다. 바꾼 값은 아직 저장되지 않았습니다.':r.posted?'재고 원가와 전표를 반영했습니다.':'원가 확인값을 저장했습니다.');
      refreshAfter={t,scope};
      api.sync();
    }
@@ -153,7 +156,7 @@
      if(!scopeCurrent(scope,owner)||!sourceId.test(id)||!api.ready(id)||api.locked(id)||pending.has(id))return;
      let expected;try{expected=JSON.parse(row.dataset.accountingSource);if(!Array.isArray(expected)||expected.length!==7)throw Error('SOURCE');}catch(_){return api.alert('목록 다시 확인','자산과 재고를 다시 확인한 뒤 진행해 주세요.');}
      const t={...values,id,owner,row,scope,expected,snapshot:api.snapshot(row),edit:edits.get(row)||0,title:row.querySelector('.fw-bold')?.textContent||'재고 매입 원가 확인'};
-     api.confirm('재고 매입 원가 확인',`부가세 포함 결재금액 ${t.gross.toLocaleString()}원\n공제할 매입세액 ${t.vat.toLocaleString()}원\n재고 취득원가 ${(t.gross-t.vat).toLocaleString()}원\n증빙: ${t.evidence}\n이 값으로 회계 연동을 준비할까요?`,async()=>{
+     const commit=async()=>{
        const valid=()=>original(t)&&!api.locked(id)&&!pending.has(id);
        if(!valid())return;
        const saved=store(owner,id);
@@ -166,7 +169,9 @@
        if(!valid()){saved.clear(t.entry);return;}
        t.state='working';pending.set(id,t);api.lock(id);api.sync();
        try{await send(t,scope);}catch(_){unknown(t,scope);}finally{sync();await flushRefresh();}
-     });
+     };
+     if(api.payment)void api.payment(t).then(p=>{if(p){t.payment=p;return commit();}});
+     else api.confirm('재고 매입 원가 확인',`부가세 포함 결재금액 ${t.gross.toLocaleString()}원\n공제할 매입세액 ${t.vat.toLocaleString()}원\n재고 취득원가 ${(t.gross-t.vat).toLocaleString()}원\n증빙: ${t.evidence}\n이 값으로 회계 연동을 준비할까요?`,commit);
    }
    async function recover(t){
      const scope=api.scope();

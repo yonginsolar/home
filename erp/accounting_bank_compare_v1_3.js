@@ -328,7 +328,26 @@
     function renderPage(page){tbody.replaceChildren();const pageRows=compared.slice(page*100,(page+1)*100);for(const row of pageRows){const tr=el('tr'),b=el('td','',`${row.bank.date} · ${row.bank.deposit?'입금':'출금'} ${(row.bank.deposit||row.bank.withdrawal).toLocaleString('ko-KR')}원`);b.append(el('div','small text-muted',`${row.bank.source} · ${row.bank.sheet} · ${row.bank.line}행 · ${row.bank.description}`));tr.append(b,el('td','',row.status));const cell=el('td');
      for(const candidate of row.candidates.slice(0,20)){const d=el('div','mb-2',`${candidate.date} · ${candidate.account} · ${candidate.description||'적요 없음'}`);
       if(ledger.editable&&candidate.date_editable!==false&&options.canEdit()){const button=el('button','btn btn-sm btn-outline-primary d-block mt-1','전표 날짜 확인');button.type='button';button.onclick=async()=>{if(!current(serial)||!options.canEdit())return;button.disabled=true;try{const check=await options.client.rpc('erp_get_bank_compare_rows',{p_start:candidate.date,p_end:candidate.date,p_offset:0});if(check.error||check.data?.coop_id!==context.coop_id||!check.data.editable||!current(serial))throw new Error('현재 회계 권한을 확인하지 못했습니다. 다시 열어 주세요.');const closed=new Promise(resolve=>s.root.addEventListener('hidden.bs.modal',resolve,{once:true}));s.modal.hide();await closed;if(owner(options.context())!==s.owner)return;await options.edit(candidate.trans_id);invalidate();}catch(e){if(state===s)status.textContent=e.message;}finally{button.disabled=false;}};d.append(button);}cell.append(d);}
-     if(!row.candidates.length)cell.append(el('span','text-muted','해당 기간·금액의 후보 없음'));else if(row.candidateCount>20)cell.append(el('span','small text-muted',`후보 총 ${row.candidateCount.toLocaleString('ko-KR')}건 중 20건 표시 · 같은 금액의 거래를 개별 확인해 주세요.`));tr.append(cell);tbody.append(tr);
+     if(!row.candidates.length){
+       cell.append(el('span','text-muted','해당 기간·금액의 후보 없음'));
+       if(ledger.editable&&options.canEdit()&&options.transfer){
+         const btn=el('button','btn btn-sm btn-outline-primary d-block mt-1','전표 입력으로 가져오기');
+         btn.type='button';cell.append(btn);
+         btn.onclick=async()=>{
+           if(!current(serial)||btn.disabled||!options.canEdit())return;
+           btn.disabled=true;
+           try{
+             const ok=await options.transfer(row.bank,()=>current(serial)&&btn.isConnected,async()=>{
+               const closed=new Promise(resolve=>s.root.addEventListener('hidden.bs.modal',resolve,{once:true}));
+               invalidate();s.modal.hide();await closed;
+               return owner(options.context())===s.owner;
+             });
+             if(!ok&&current(serial))status.textContent='기존 입력을 유지했습니다.';
+           }catch{if(current(serial))status.textContent='현재 권한과 입력 내용을 다시 확인해 주세요.';}
+           finally{btn.disabled=false;}
+         };
+       }
+     }else if(row.candidateCount>20)cell.append(el('span','small text-muted',`후보 총 ${row.candidateCount.toLocaleString('ko-KR')}건 중 20건 표시 · 같은 금액의 거래를 개별 확인해 주세요.`));tr.append(cell);tbody.append(tr);
     }pageLabel.textContent=`${page*100+1}~${Math.min((page+1)*100,compared.length)} / 전체 ${compared.length.toLocaleString('ko-KR')}건`;prev.disabled=page===0;next.disabled=(page+1)*100>=compared.length;s.page=page;}
     const pager=el('div','d-flex justify-content-between align-items-center gap-2 mt-2'),prev=el('button','btn btn-sm btn-outline-secondary','이전'),next=el('button','btn btn-sm btn-outline-secondary','다음'),pageLabel=el('span','small text-muted');prev.type=next.type='button';prev.onclick=()=>{if(current(serial))renderPage(s.page-1);};next.onclick=()=>{if(current(serial))renderPage(s.page+1);};pager.append(prev,pageLabel,next);table.append(tbody);result.append(table,pager);renderPage(0);
    }catch(e){if(current(serial))status.textContent=e.message||'대조하지 못했습니다.';}finally{if(s.runSerial===serial){s.runSerial=null;run.disabled=s.loading;}}

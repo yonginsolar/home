@@ -96,7 +96,7 @@
             observer?.disconnect(); window.removeEventListener('resize', fit);
         }, { once: true });
     }
-    function collect(candidates, today) {
+    function collect(candidates, today, direct=false) {
         if (!candidates.length) return Promise.resolve(new Map());
         if (active) return active;
         active = new Promise(resolve => {
@@ -120,7 +120,11 @@
             const controls = candidates.map(({ doc, tax }, index) => {
                 const section = element('section', 'border rounded p-3 mb-3');
                 section.append(element('h6', 'fw-bold', doc.title || '원천세 신고·납부'));
-                section.append(element('p', 'small text-muted mb-2', `상신일: ${submissionDate(doc.created_at) || '확인할 수 없음'}`));
+                const planned=validDate(tax.dueDate)?tax.dueDate:'';
+                section.append(element('p', 'small text-muted mb-2',[
+                    tax.salaryMonth?'귀속월 '+tax.salaryMonth:'',tax.paymentMonth?'지급월 '+tax.paymentMonth:'',
+                    planned?'납부예정일 '+planned:''
+                ].filter(Boolean).join(' · ')||('상신일 '+(submissionDate(doc.created_at)||'확인 필요'))));
                 section.append(element('p', 'mb-2', `국세 ${tax.nationalAmount.toLocaleString()}원 · 지방세 ${tax.localAmount.toLocaleString()}원`));
                 const checkRow = element('div', 'form-check mb-3');
                 const check = element('input', 'form-check-input');
@@ -136,6 +140,7 @@
                     input.id = `withholding${suffix}${index}`;
                     input.type = 'date';
                     input.max = today;
+                    if(planned&&planned<=today)input.value=planned;
                     label.htmlFor = input.id;
                     field.append(label, input);
                     return { field, input };
@@ -195,7 +200,7 @@
             footer.style.flexShrink = '0';
             const cancel = element('button', 'btn btn-outline-secondary', '취소');
             cancel.type = 'button';
-            const next = element('button', 'btn btn-primary', '연동 내용 확인');
+            const next = element('button', 'btn btn-primary', direct?'납부 확인·전표 반영':'연동 내용 확인');
             next.type = 'submit';
             footer.append(cancel, next);
             form.append(body, footer);

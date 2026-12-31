@@ -2,9 +2,9 @@
 (function (global) {
   'use strict';
   const MARKUP = `
-<section id="itp-tax-invoice" aria-label="전자(세금)계산서 작성">
+<section id="itp-tax-invoice" aria-label="전자(세금)계산서 초안">
   <header class="itp-top">
-    <h2>전자(세금)계산서 작성</h2>
+    <h2>전자(세금)계산서 초안</h2>
   </header>
   <form class="itp-content" data-editor autocomplete="off">
     <div class="itp-doc-switch" role="group" aria-label="문서 구분">
@@ -90,17 +90,17 @@
     </section>
     <section class="itp-payment" aria-label="결제 내역">
       <div class="itp-payments">
-        <label>현금 <input type="text" inputmode="numeric" data-payment="cash" data-number-group min="0" max="999999999999999" step="1"></label>
-        <label>수표 <input type="text" inputmode="numeric" data-payment="check" data-number-group min="0" max="999999999999999" step="1"></label>
-        <label>어음 <input type="text" inputmode="numeric" data-payment="note" data-number-group min="0" max="999999999999999" step="1"></label>
-        <label>외상미수금 <input type="text" inputmode="numeric" data-payment="credit" data-number-group min="0" max="999999999999999" step="1"></label>
+        <label>현금 <input type="text" inputmode="numeric" data-payment="cash" data-number-group="won" min="0" max="999999999999999" step="1"></label>
+        <label>수표 <input type="text" inputmode="numeric" data-payment="check" data-number-group="won" min="0" max="999999999999999" step="1"></label>
+        <label>어음 <input type="text" inputmode="numeric" data-payment="note" data-number-group="won" min="0" max="999999999999999" step="1"></label>
+        <label>외상미수금 <input type="text" inputmode="numeric" data-payment="credit" data-number-group="won" min="0" max="999999999999999" step="1"></label>
       </div>
       <fieldset class="itp-choice itp-purpose"><legend>이 금액을</legend>
         <div><label><input type="radio" name="itp-purpose" value="청구" checked> 청구</label>
           <label><input type="radio" name="itp-purpose" value="영수"> 영수</label><span>함</span></div>
       </fieldset>
     </section>
-    <footer class="itp-footer"><button type="button" class="itp-primary" data-preview aria-haspopup="dialog" aria-controls="itp-document">발급미리보기</button></footer>
+    <footer class="itp-footer"><button type="button" class="itp-primary" data-preview aria-haspopup="dialog" aria-controls="itp-document">초안 미리보기</button></footer>
   </form>
   <template data-line-template>
     <div class="itp-line" data-line>
@@ -109,10 +109,10 @@
       <label><span>품목</span><input type="text" aria-label="품목" data-description maxlength="100"></label>
       <label><span>규격</span><input type="text" aria-label="규격" data-spec maxlength="40"></label>
       <label><span>수량</span><input type="text" inputmode="numeric" aria-label="수량" data-quantity data-number-group min="0" max="99999" step="1"></label>
-      <label><span>단가</span><input type="text" inputmode="numeric" aria-label="단가" data-price data-number-group min="0" max="999999999" step="1"></label>
+      <label><span>단가</span><input type="text" inputmode="numeric" aria-label="단가" data-price data-number-group="won" min="0" max="999999999" step="1"></label>
       <button type="button" class="itp-quiet-btn itp-calc-trigger" data-calc-open aria-haspopup="dialog" aria-controls="itp-calculator">계산</button>
-      <label><span>공급가액</span><input type="text" inputmode="numeric" aria-label="공급가액" data-supply data-number-group min="0" max="999999999999999" step="1"></label>
-      <label data-tax-only><span>세액</span><input type="text" inputmode="numeric" aria-label="세액" data-tax data-number-group min="0" max="999999999999999" step="1"></label>
+      <label><span>공급가액</span><input type="text" inputmode="numeric" aria-label="공급가액" data-supply data-number-group="won" min="0" max="999999999999999" step="1"></label>
+      <label data-tax-only><span>세액</span><input type="text" inputmode="numeric" aria-label="세액" data-tax data-number-group="won" min="0" max="999999999999999" step="1"></label>
       <label><span>비고</span><input type="text" aria-label="품목 비고" data-remark maxlength="100"></label>
       <button type="button" class="itp-quiet-btn itp-remove" data-remove>삭제</button>
     </div>
@@ -150,9 +150,9 @@
         <div class="itp-calc-units">단위: 원</div>
         <div class="itp-amount-calc">
           <div class="itp-pair itp-calc-total"><label for="itp-calc-gross" data-calc-label>합계(부가세 포함)</label>
-            <div><input id="itp-calc-gross" type="text" inputmode="numeric" data-number-group min="0" max="999999999999999" step="1"><button type="button" class="itp-quiet-btn" data-calculate>계산</button></div></div>
-          <div class="itp-pair"><label for="itp-calc-supply">공급가액</label><div><input id="itp-calc-supply" type="text" inputmode="numeric" data-number-group min="0" max="999999999999999" step="1"></div></div>
-          <div class="itp-pair" data-tax-only><label for="itp-calc-tax">세액</label><div><input id="itp-calc-tax" type="text" inputmode="numeric" data-number-group min="0" max="999999999999999" step="1"></div></div>
+            <div><input id="itp-calc-gross" type="text" inputmode="numeric" data-number-group="won" min="0" max="999999999999999" step="1"><button type="button" class="itp-quiet-btn" data-calculate>계산</button></div></div>
+          <div class="itp-pair"><label for="itp-calc-supply">공급가액</label><div><input id="itp-calc-supply" type="text" inputmode="numeric" data-number-group="won" min="0" max="999999999999999" step="1"></div></div>
+          <div class="itp-pair" data-tax-only><label for="itp-calc-tax">세액</label><div><input id="itp-calc-tax" type="text" inputmode="numeric" data-number-group="won" min="0" max="999999999999999" step="1"></div></div>
         </div>
         <p class="itp-error" data-calc-error role="alert" hidden>합계금액을 입력하세요.</p>
       </div>
@@ -161,7 +161,7 @@
   </dialog>
 </section>
 `;
-  function mount({host, current, issuerName, today, lookupBuyer, loadIssuer}) {
+  function mount({host, current, issuerName, today, lookupBuyer, loadIssuer, transfer}) {
     if (!current() || !global.ERPNumberInput) throw new Error('INVOICE_DRAFT_CONTEXT');
     const template = document.createElement('template');
     template.innerHTML = MARKUP;
@@ -631,6 +631,44 @@
         return tr;
       });
       doc.querySelector('[data-paper-lines]').replaceChildren(...paperRows);
+    }
+    if(transfer){
+      const controls=document.createElement('div');controls.className='d-flex gap-2 flex-wrap justify-content-end my-2';
+      const note=document.createElement('div');note.className='text-danger small';note.setAttribute('role','status');
+      const buttons=[];
+      for(const [ar,label] of [[false,'보통예금 입금 매출'],[true,'미수금 발생']]){
+        const b=document.createElement('button');buttons.push(b);b.className='btn btn-sm btn-outline-primary';b.type='button';b.textContent=label;controls.append(b);
+        b.onclick=async()=>{
+          if(!current()||b.disabled)return;
+          note.textContent='';
+          if(!form.reportValidity())return;
+          updateForm();
+          if(!verifiedNumber||biz.value!==verifiedNumber||!buyer.value.trim()||!date.value){
+            note.textContent='작성일자와 거래처를 확인해 주세요.';return;
+          }
+          const descriptions=[];
+          for(const row of lines.children){
+            const desc=control(row,'description').value.trim(),r=rowValues(row);
+            if(!desc&&r.gross===null&&!['quantity','price','supply','tax'].some(k=>control(row,k).value.trim()))continue;
+            if(!desc||!(r.supply>0n)||r.tax<0n||r.supply+r.tax!==r.gross){
+              note.textContent='품목과 공급가액·세액을 확인해 주세요.';return;
+            }
+            descriptions.push(desc);
+          }
+          if(!descriptions.length||!(summary.gross>0n)||summary.gross>999999999999999n||
+             summary.supply+summary.tax!==summary.gross||(!taxable()&&summary.tax!==0n)){
+            note.textContent='품목과 합계 금액을 확인해 주세요.';return;
+          }
+          const signature=draftFingerprint();
+          buttons.forEach(x=>x.disabled=true);
+          try{await transfer({ar,date:date.value,buyer:buyer.value.trim(),description:descriptions.join(', '),
+             amount:Number(summary.gross),supply:Number(summary.supply),tax:Number(summary.tax),taxable:taxable()},
+             ()=>current()&&draftFingerprint()===signature);
+          }catch{note.textContent='전표 입력 권한과 작성 내용을 다시 확인해 주세요.';}
+          finally{buttons.forEach(x=>x.disabled=false);}
+        };
+      }
+      preview.closest('footer').after(controls,note);
     }
     preview.addEventListener('click',() => {
       if (!current() || !verifiedNumber || biz.value !== verifiedNumber || !form.reportValidity()) return;

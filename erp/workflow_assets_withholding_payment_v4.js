@@ -27,7 +27,7 @@
         mypageAi: {src:local('ai_connection.js?v=1.3.3'),integrity:'sha384-wfWlSZjPbLjleXTW7NLvAe0z1mGOLRyfJ0KOq4ImhEFlvXSdyJJxhd76ReDhc+1y',ready:()=>typeof root.ErpAiConnections?.mount==='function'},
         financialStatements: {src:local('financial_statements_v1_1_8.js?v=cf-32d2b7d831504dabfc7b358b98eef02b'),integrity:'sha384-pobkejwqARrRXzYvz0BfHJox3MPOyB+fEDT1Wj7DfeX+xJj4wlBhCBY6b6Xr76m+',ready:()=>root.FinancialStatements?.version==='1.1.7'},
         accountingTax: {src:local('accounting_tax_tasks_v1_2_4.js?v=cf-27e982f6ff587fbaa2e290bb85c9e124'),integrity:'sha384-MljTnnjbNfka1gAL26lY34YZOckNuIJbdaUQnfuVZvzhaF206oflfCWI0R9PX2m8',ready:()=>root.AccountingTaxTasks?.version==='1.2.4'},
-        taxInvoiceDraft: {src:local('accounting_tax_invoice_draft_v5.js?v=cf-bd66b3ce5f7ea95ac08015a436fe5913'),integrity:'sha384-g8QNhBGk3LxMb7FIrYZftPuwbnLRgqWbIVBmZWOYrhY0+WQjfjk/ASSYoRwd+DsG',ready:()=>root.CoopTaxInvoiceDraft?.version==='1.1.2'},
+        taxInvoiceDraft: {src:local('accounting_tax_invoice_draft_v5.js?v=cf-5ee46b948e0c7af4940c9859a7cb3208'),integrity:'sha384-ZrJvZUbAoX4Hvu/2JYeWwJvM9WY/OPXddKG6wliGKTn62NenjbkNtRdlHp32ioli',ready:()=>root.CoopTaxInvoiceDraft?.version==='1.1.2'},
         taxInvoiceDraftStyle: {src:local('accounting_tax_invoice_draft_v1.css'),integrity:'sha384-4GevRZtE87tWrbqbYsXMWvx7BtvI93za96VTFcTOjYfYMHMjSbUaQBBdAys3QgHB',style:true},
         // The existing provider serves a rolling script, just as in member management.
         postcode: {src:'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js',ready:()=>typeof root.daum?.Postcode==='function'}

@@ -145,7 +145,8 @@
             const owner = String(options.owner || candidates[0]?.doc.coop_id || '');
             if (owner !== draftOwner) { drafts.clear(); draftOwner = owner; }
             const cards = options.cards || [];
-            const ui = dialog('결제수단·사용일 확인', 'expensePaymentDateModal');
+            const ui = dialog(options.inventorySummary?'재고 매입 전표 반영':'결제수단·사용일 확인', 'expensePaymentDateModal');
+            if(options.inventorySummary)ui.body.append(el('p','fw-bold',options.inventorySummary));
             ui.cancel.textContent = '전체 취소';
             ui.body.append(el('p', 'text-muted', '실제로 이체하거나 카드를 사용한 건을 선택해 주세요. 날짜를 비워 둔 건은 다음에 연동할 수 있습니다. 신용카드는 사용액만 기록합니다.'));
             const controls = candidates.map(({ doc, approvedDate, scheduledDate }, index) => {
@@ -154,12 +155,14 @@
                 const insurance = window.CoopInsurancePayment.isInsurance(doc);
                 const automatic = insurance && window.CoopInsurancePayment.isAuto(doc.expense_snapshot?.insurance);
                 const sig = signature(doc), held = drafts.get(String(doc.id));
-                const draft = held?.signature === sig ? held : { signature: sig, confirmed: prepaid, date: prepaid ? String(doc.expense_snapshot.execution.date || '') : automatic ? '' : scheduledDate || approvedDate, method: 'auto', card_alias: '', card_type: '' };
+                const draft = held?.signature === sig ? held : { signature: sig, confirmed: prepaid, date: prepaid ? String(doc.expense_snapshot.execution.date || '') : automatic ? scheduledDate || '' : scheduledDate || approvedDate, method: 'auto', card_alias: '', card_type: '' };
                 drafts.set(String(doc.id), draft);
                 const section = el('section', 'border rounded p-3 mb-3');
                 section.append(el('h6', 'fw-bold', doc.title || '지출결의'),
                     el('p', 'mb-2', `${managed?'승인금액 ':''}${Number(doc.amount).toLocaleString()}원${prepaid ? ' · 선지출' : ''}`));
                 const r=doc.expense_snapshot?.retirement_payment;
+                const seen=options.insurancePreview?.get(String(doc.id));
+                if(seen)section.append(el('p','fw-semibold',seen.label));
                 if(r) section.append(el('p','fw-semibold',[
                     r.net?(r.method==='irp'?'IRP 이전 ':'실지급 ')+r.net.toLocaleString()+'원':'',
                     r.pension?'기관 납입 '+r.pension.toLocaleString()+'원':'',
@@ -254,7 +257,7 @@
                     const payment = paymentFor(control);
                     return !validate(payment, today) && !window.CoopInsurancePayment.syncPaymentError(control.doc, payment, today);
                 });
-                ui.submit.textContent = ready ? '연동 내용 확인' : '다음에 연동';
+                ui.submit.textContent = ready ? (options.inventorySummary?'원가·전표 반영':options.insurancePreview?'납부 확인·전표 반영':'연동 내용 확인') : '다음에 연동';
             };
             for (const { check, date } of controls) {
                 check.addEventListener('change', updateAction);
@@ -310,7 +313,7 @@
                 const dateLabel = el('label', 'form-label', '실제 지급일'); dateLabel.htmlFor = date.id;
                 check.addEventListener('change', () => {
                     date.disabled = !check.checked;
-                    if (check.checked && !date.value) date.value = schedule.earliestDate;
+                    if (check.checked && !date.value) date.value = schedule.scheduledDate<=today&&schedule.scheduledDate>=schedule.earliestDate?schedule.scheduledDate:'';
                 });
                 section.append(row, dateLabel, date);
                 ui.body.append(section);

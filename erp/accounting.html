@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.295 | 일반 지출 연동 시 계정과목 지정 및 분할 -->
+<!-- Version: v1.0.296 | 재고·정기 결재·통장 대조·매출·결산 연계 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,14 +201,14 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.295 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.296 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
-  <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
+  <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
   <script src="accounting_capital_links.js?v=cf-640a482239c150af3c4d68e5b421b56c" integrity="sha384-cmfHTkcexQkbsQax6KGZkOh7JWKrxAkTuhJh5t7vvUAf8E2+pVkZWRcnpEyL7JIL" crossorigin="anonymous"></script>
   <script src="accounting_payroll_recovery_v2.js?v=cf-328ab3afcd8ce8f54216b16f2ac0b55d" integrity="sha384-E21YgL5nld+cPHhFryWSP/PXrO4ctgS9j0iKoYdZd8immP7qjqu9ovbuMQLeVc/9" crossorigin="anonymous"></script>
   <script src="accounting_journal_typo_v3.js?v=cf-15310872e412a88e537891a9b1aa60f3" integrity="sha384-ltpv7ZRcKDetTWUUJ2KQHWeXl8FqpqOLKc/vSg58squHk009X+XmrdhQyBBGMztz" crossorigin="anonymous" defer></script>
-  <script src="workflow_assets_withholding_payment_v4.js?v=cf-61eed888e327770be0605e14136606e9" integrity="sha384-ew3UhM3z2VjZREt2d+9F/RokAPrVairw+gwQMTPTQfJVVF5xc2HBF/qC3rvlmVyk" crossorigin="anonymous"></script>
+  <script src="workflow_assets_withholding_payment_v4.js?v=cf-1b4e988acaf928bef1d77788b5f07dbd" integrity="sha384-4fMhlaySFyZ1k8zNs7J4hUmxtdh7TpHqb3WfRzU3AdMut4E+r8gpFkvlijEm7mED" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="accounting_money_module.css?v=20261017-1">
   <link rel="stylesheet" href="financial_statements.css?v=1.1.1">
   <meta charset="UTF-8">
@@ -239,10 +239,10 @@
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
   <script src="payroll_durunuri_ledger_v1.js?v=cf-ebfe7b23321e1cf4cd4542a41eceac50" integrity="sha384-WHFzCo45Vl8cRkT2XVuFG79JivNcDur8XB+w5bvzW5kxie6fOwekfq0UpQv9Qnsf" crossorigin="anonymous"></script>
-  <script src="accounting_withholding_payment.js?v=cf-a0987637f5f9c660e3e189f5bd6a2336" integrity="sha384-MzMF63q709Xm0v52uoWSWc5MQFq6nbHq9hCDch8DlEyXdNmXpiHptGEQsaF05JLA" crossorigin="anonymous"></script>
+  <script src="accounting_withholding_payment.js?v=cf-3ba43e4f53f29124ffd33640edb76053" integrity="sha384-HqIlQiQExox55qWCm90rt9pkw+4yp22MlGeoTzUQVliwnJtPMne3HKlV0y4ptfOc" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
-  <script src="accounting_payment_dates.js?v=cf-3b7483914f9c1958771b79275d15926f" integrity="sha384-FoZG/KyqkTAzG37vODdPNboAi5grvIeQ9Hg4vn4ccekRJ0XDrTAm5Po2BdL/QToB" crossorigin="anonymous"></script>
+  <script src="accounting_payment_dates.js?v=cf-b6e10f5f87b310d0de7b944808b72d56" integrity="sha384-jPoUEAwYAWBiMstNHFNrrwo6LngJwUtYqOgwrO/U+tTVPHGawM7JIF8H3WP/PxxJ" crossorigin="anonymous"></script>
 
   <style>
     .accounting-typo-dialog { box-sizing:border-box; width:min(36rem, calc(100vw - 1rem)); max-width:calc(100vw - 1rem); height:min(37rem, calc(100dvh - 1rem)); max-height:calc(100dvh - 1rem); overflow:auto; overflow-wrap:anywhere; }
@@ -542,8 +542,8 @@
   </div>
 
   <template id="accountingTaxInvoiceTemplate">
-    <li class="nav-item" id="accountingTaxInvoiceNav"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxInvoice" role="tab" aria-controls="tabTaxInvoice" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-invoice"/></svg><span>전자(세금)계산서</span></button></li>
-    <div class="tab-pane fade" id="tabTaxInvoice" role="tabpanel" aria-label="전자(세금)계산서"><div id="accountingTaxInvoiceStatus" class="small text-muted" role="status" hidden></div><div id="accountingTaxInvoicePanel"></div></div>
+    <li class="nav-item" id="accountingTaxInvoiceNav"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#tabTaxInvoice" role="tab" aria-controls="tabTaxInvoice" aria-selected="false" tabindex="-1"><svg class="accounting-nav-icon" aria-hidden="true" focusable="false"><use href="#acc-tab-invoice"/></svg><span>전자(세금)계산서 초안</span></button></li>
+    <div class="tab-pane fade" id="tabTaxInvoice" role="tabpanel" aria-label="전자(세금)계산서 초안"><div id="accountingTaxInvoiceStatus" class="small text-muted" role="status" hidden></div><div id="accountingTaxInvoicePanel"></div></div>
   </template>
                <div id="accountingExpenseResult" class="card p-2 mb-2 no-print" hidden>
                  <p id="accountingExpenseResultText" class="small mb-2" role="status"></p>
@@ -585,11 +585,11 @@
         <p class="small text-muted">수량과 원가는 실제 입출고 기준입니다. 결산 전 추정 재고액을 위 장부 자산에 중복 합산하지 않습니다.</p>
         <div class="table-responsive"><table class="table table-sm asset-overview-table"><thead><tr><th>물품</th><th class="text-end">남은 수량</th><th class="text-end">확인된 취득원가</th></tr></thead><tbody id="assetInventoryRows"></tbody></table></div>
       </section>
-      <section class="asset-overview-panel" aria-labelledby="assetReviewHeading">
+      <div id="inventoryAssetSlot"><section id="inventoryReviewPanel" class="asset-overview-panel" aria-labelledby="assetReviewHeading">
         <h5 id="assetReviewHeading">🧾 새 재고 매입의 회계 확인</h5>
-        <p class="small text-muted">결재에는 부가세를 포함한 지급 총액만 적습니다. 결재 완료 후 이곳에서 증빙을 보고 공제할 매입세액을 확인해야 전자결재 연동 전표에 반영됩니다.</p>
+        <p class="small text-muted">증빙과 실제 지출일을 확인하면 재고 원가와 전표가 함께 반영됩니다.</p>
         <div id="assetPurchaseReviewRows"></div>
-      </section>
+      </section></div>
       <section class="asset-overview-panel" aria-labelledby="assetBookHeading">
         <h5 id="assetBookHeading">장부의 자산 계정</h5>
         <div class="table-responsive"><table class="table table-sm asset-overview-table"><thead><tr><th>계정과목</th><th class="text-end">잔액</th></tr></thead><tbody id="assetBookRows"></tbody></table></div>
@@ -971,6 +971,7 @@
 
     <div class="tab-pane fade" id="tabSync">
       <div class="d-grid gap-3">
+          <div id="inventoryImportSlot" class="d-contents"></div>
           <div id="accountingSyncReview" class="workflow-sync-review" role="status" hidden></div>
           <div id="syncAccountTools" class="d-flex justify-content-end align-items-center flex-wrap gap-2">
              <span id="syncAccountStatus" class="small me-auto" role="status" hidden></span>
@@ -1168,6 +1169,9 @@
         </div>
         <p class="small text-muted" id="closingReadStatus" role="status"></p>
         <div id="closingYearDetails" class="invisible">
+          <div id="closingDepreciation" class="alert alert-info py-2" hidden>
+            <span></span> <button type="button" class="btn btn-sm btn-primary">감가상각 반영</button>
+          </div>
         <div class="small text-muted mb-2" id="closingReadonlyInfo"></div>
         <div class="mb-2">
           <label class="small text-muted">법인세 차감전 당기순이익</label>
@@ -1971,7 +1975,7 @@ function markAccountingRetainedRow(row,stale,replacement,phase) {
     discard.onclick=()=>{if(!current()||accountingReadTasks.has(phase))return;
         const owner=accountingReadIdentity(),snapshot=accountingEditSnapshot(row),revision=accountingReviewRevisions.get(phase)||0;
         showConfirm('초안 버리기','이 초안을 버릴까요?',()=>{
-            if(owner!==accountingReadIdentity()||!accountingReadScopeCurrent(accountingReadScope(phase==='asset'?'tabAssets':'tabSync'))||revision!==(accountingReviewRevisions.get(phase)||0)||!current()||snapshot!==accountingEditSnapshot(row)||accountingReadTasks.has(phase))return;
+            if(owner!==accountingReadIdentity()||!accountingReadScopeCurrent(accountingReadScope(phase==='asset'?inventoryPane():'tabSync'))||revision!==(accountingReviewRevisions.get(phase)||0)||!current()||snapshot!==accountingEditSnapshot(row)||accountingReadTasks.has(phase))return;
             replacement ? row.replaceWith(replacement) : row.remove();syncAccountingReviewControls();
         });};
     note.append(discard);row.append(note);
@@ -2028,11 +2032,11 @@ function getAccountingAssetReviewUI() {
         // Another row's refresh invalidates discard prompts, not an already-sent save.
         // The review module still checks the row, source and draft before each send.
         scope:()=>{const visit=accountingFeatureVisit;
-            return accountingReadScope('tabAssets',{valid:()=>visit===accountingFeatureVisit});},current:accountingReadScopeCurrent,
+            return accountingReadScope(inventoryPane(),{valid:()=>visit===accountingFeatureVisit});},current:accountingReadScopeCurrent,
         editable:()=>accountingDataAuthorized&&canPerform('accounting.edit'),ready:id=>accountingReviewReady('asset',id),
         locked:id=>assetReviewBusy.has(id),lock:id=>assetReviewBusy.add(id),unlock:id=>assetReviewBusy.delete(id),
         sync:syncAccountingReviewControls,client:()=>_supabase,confirm:showConfirm,alert:showAlert,
-        accept:(id,snapshot)=>acceptAccountingEditRow('asset',id,snapshot),refresh:()=>loadAssetOverview({refresh:true}),
+        accept:(id,snapshot)=>acceptAccountingEditRow('asset',id,snapshot),refresh:refreshInventoryReview,payment:confirmInventoryPayment,
         recheck:id=>{
             const data=assetOverviewPayload?.purchase_reviews?.find(row=>String(row.approval_id)===id);
             if(data)saveAssetInventoryReview(id,Number(data.amount));
@@ -3349,11 +3353,10 @@ async function mountAccountingGuide() {
     return accountingGuideLoading;
 }
 
-// Keep the editor closed in every tenant until verified production issuance is ready for an explicit release.
-const ACCOUNTING_TAX_INVOICE_ISSUANCE_READY = false;
+// Draft and journal handoff only. No invoice issuance endpoint or issuance controls.
 let accountingTaxInvoiceView=null, accountingTaxInvoiceOwner=null, accountingTaxInvoiceAuthInvalid=false;
 function accountingTaxInvoiceAllowed() {
-    return ACCOUNTING_TAX_INVOICE_ISSUANCE_READY && !accountingTaxInvoiceAuthInvalid && !window.ExpoRuntimeBridge && accountingDataAuthorized && !!accountingReadIdentity()
+    return !accountingTaxInvoiceAuthInvalid && !window.ExpoRuntimeBridge && accountingDataAuthorized && !!accountingReadIdentity()
         && accountingPilotRuntimeCoop===String(myInfo.coop_id) && canPerform('accounting.edit');
 }
 function syncAccountingTaxInvoiceAccess() {
@@ -3396,6 +3399,7 @@ async function mountAccountingTaxInvoice() {
         if(!current()||accountingTaxInvoiceView)return;
         accountingTaxInvoiceView=window.CoopTaxInvoiceDraft.mount({
             host,current,issuerName:accountingFormalName,today:formatAccountingKstDate(),
+            transfer:canPerform('accounting.edit')?transferToJournal:null,
             lookupBuyer:async (businessNumber,signal)=>{
                 if(!current())throw Error('INVOICE_SCOPE');
                 const {data,error}=await _supabase.functions.invoke('erp-invoice-party-lookup',{
@@ -8326,6 +8330,58 @@ function putAssetTableRows(bodyId, entries, makeValues, emptyText) {
     });
 }
 
+function inventoryPane(){return document.getElementById('inventoryReviewPanel').closest('.tab-pane').id;}
+function mountInventoryReviews(sync) {
+    const panel=document.getElementById('inventoryReviewPanel');
+    const slot=document.getElementById(sync?'inventoryImportSlot':'inventoryAssetSlot');
+    slot.append(panel);panel.hidden=false;
+    panel.prepend(document.getElementById('assetReviewRecovery'));
+}
+async function loadInventoryImports(ids,scope,current){
+    const {data,error}=await window.ERPReadDeadline.query(_supabase.rpc('erp_inventory_review_targets',{
+        p_coop:scope.owner.coop_id,p_ids:ids
+    }),approvalSyncLookupJob?.controller.signal);
+    if(!current())return false;
+    if(error||!Array.isArray(data)||ids.some(id=>!data.some(r=>String(r.approval_id)===String(id))))
+        throw Error('재고 매입을 다시 확인해 주세요.');
+    mountInventoryReviews(true);
+    getAccountingAssetReviewUI()?.reconcile(data);
+    renderAssetPurchaseReviews(data.filter(row=>!row.accounted));
+    assetOverviewPayload={purchase_reviews:data};
+    assetReadPhase='loaded';
+    syncAccountingReviewControls();
+    return true;
+}
+async function refreshInventoryReview(){
+    void refreshDashboard();
+    if(inventoryPane()==='tabAssets')return loadAssetOverview({refresh:true});
+    const scope=accountingReadScope('tabSync'), current=()=>accountingReadScopeCurrent(scope);
+    return loadInventoryImports(assetOverviewPayload.purchase_reviews.map(r=>r.approval_id),scope,current);
+}
+let inventoryPaymentOpen=false;
+async function confirmInventoryPayment(t){
+    const r=assetOverviewPayload?.purchase_reviews?.find(a=>String(a.approval_id)===t.id);
+    if(!r?.source_version||inventoryPaymentOpen||approvalSyncBusy||!accountingReadScopeCurrent(t.scope))return null;
+    inventoryPaymentOpen=true;
+    try{
+        const today=formatAccountingKstDate(new Date()),coop=t.scope.owner.coop_id;
+        const doc={id:r.approval_id,coop_id:coop,title:r.title,amount:r.amount,doc_type:r.doc_type,processed_at:r.processed_at,
+            physical_approved_at:r.physical_approved_at,expense_snapshot:{payment_method:r.payment_method,card_alias:r.card_alias,
+            execution:{prepaid:r.prepaid===true,date:r.prepaid_date},inventory_purchase:{enabled:true,accounting_mode:'gross_v2'}}};
+        await Promise.all([loadCards(),accountingEntryInputs?.projectsReady?null:ensureAccountingEntryInputs(coop)]);
+        if(!accountingReadScopeCurrent(t.scope))return null;
+        if(!accountingEntryInputs?.projectsReady)throw Error('projects');
+        const projects=Array.from(document.getElementById('projectSelect').options).filter(o=>!o.disabled&&o.value).map(o=>({name:o.value,site:o.dataset.site||null}));
+        const result=await window.CoopPaymentDates.collect([{doc,approvedDate:getApprovalJournalDate(doc,today)}],today,{
+            projects,cards:cardData,owner:t.scope.identity,executionEnabled:false,
+            inventorySummary:t.evidence+' · 공제 '+formatAssetWon(t.vat)+' · 재고 취득원가 '+formatAssetWon(t.gross-t.vat)
+        });
+        const pay=result?.get(t.id);
+        if(!pay||pay.signature!==window.CoopPaymentDates.signature(doc)||window.CoopPaymentDates.validate(pay,today))return null;
+        return {version:r.source_version,date:pay.date,project:pay.project,confirmed:true,method:pay.method,card_alias:pay.card_alias,card_type:pay.card_type};
+    }catch(_){if(accountingReadScopeCurrent(t.scope))showAlert('재고 매입','지출 정보를 불러오지 못했습니다. 다시 확인해 주세요.');return null;}
+    finally{inventoryPaymentOpen=false;}
+}
 function renderAssetPurchaseReviews(reviews) {
     const target = document.getElementById('assetPurchaseReviewRows');
     if (!target) return;
@@ -8413,7 +8469,7 @@ function renderAssetPurchaseReviews(reviews) {
             const save = document.createElement('button');
             save.type = 'button';
             save.className = 'btn btn-primary btn-sm w-100';
-            save.textContent = review.reviewed_at ? '확인값 수정' : '원가 확인 저장';
+            save.textContent = '원가·전표 반영';
             save.dataset.accountingProcess='1';
             save.disabled = !canPerform('accounting.edit');
             save.addEventListener('click', () => saveAssetInventoryReview(id,Number(review.amount)));
@@ -8423,7 +8479,7 @@ function renderAssetPurchaseReviews(reviews) {
             if (review.reviewed_at) {
                 const note = document.createElement('p');
                 note.className = 'small text-muted mt-2 mb-0';
-                note.textContent = '확인 완료 · 회계관리의 전자결재 연동을 실행하면 전표가 기록됩니다.';
+                note.textContent = '이전에 확인한 증빙입니다. 실제 지출일을 확인해 전표에 반영하세요.';
                 row.append(note);
             }
         }
@@ -8474,6 +8530,7 @@ function renderAssetOverview(data) {
 function loadAssetOverview(options = {}) {
     // Repeated clicks join an active read. After a write, refresh:true forces a fresh snapshot.
     if(options===true)options={};
+    mountInventoryReviews(false);
     const scope=accountingReadScope('tabAssets',options);
     const status = document.getElementById('assetOverviewStatus');
     return runAccountingRead('asset',scope.identity,scope,async read=>{
@@ -9608,13 +9665,15 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
     area.innerHTML += evidenceHtml;
     // ▲ [신규 끝]
 
+    const split=confirmedInvoiceSplit();
+    if(split)document.getElementById('evidenceType').value='세금계산서';
     // 1. 면세 처리 (Tax_Free 칼럼 체크)
     if (isTaxFree === true || isTaxFree === 'TRUE' || isTaxFree === '면세') {
         vatCheck.checked = false;
         vatCheck.disabled = true;
     } else {
         vatCheck.disabled = false;
-        vatCheck.checked = true;
+        vatCheck.checked = split?split.taxable:true;
     }
 
     // 초기화
@@ -10449,6 +10508,7 @@ function finishAccountingEntrySave(context) {
     return changed;
 }
 function resetAccountingFormAfterSave() {
+    clearInvoiceSplit();
     const wasAdvanced = document.getElementById("advModeToggle").checked;
     document.getElementById("erpForm").reset();
     document.getElementById("advModeToggle").checked = wasAdvanced;
@@ -10512,7 +10572,9 @@ function readAccountingEntryForm() {
     const income=document.getElementById('laborIncomeClass');
     const laborTax=specialCode==='labor'&&!income?.disabled&&window.ServiceIncomeTax?.calculate(totalAmt,income?.value,fDate);
     if(specialCode==='labor'&&!laborTax)return showAlert('전표 확인','전표일자와 금액, 소득 구분을 확인해 주세요.');
-    return { laborTax, item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName, insuranceBook, insuranceKind };
+    const invoice=confirmedInvoiceSplit();
+    if(invoice&&useVAT!==invoice.taxable)return showAlert('계산서 확인','계산서의 과세 구분과 맞는 매출 계정과목을 선택해 주세요.');
+    return { invoice, laborTax, item, fDate, project, type, settleMode, desc, totalAmt, useVAT, evidenceType, specialCode, isCard, cardName, payerName, insuranceBook, insuranceKind };
 }
 
 async function handleFormSubmit(e) {
@@ -10626,7 +10688,7 @@ async function buildAccountingManualEntry(ctx,current,draft) {
     // 부가세 계산
     let netAmount = totalAmt, vatAmount = 0;
     if (useVAT && type !== '자산' && settleMode !== 'reimburse' && !document.getElementById("vatCheck").disabled) {
-        netAmount = Math.round(totalAmt / 1.1);
+        netAmount = ctx.invoice?.supply ?? Math.round(totalAmt / 1.1);
         vatAmount = totalAmt - netAmount;
     }
 
@@ -10915,7 +10977,7 @@ async function buildClosingContext(targetYear, options = {}) {
     const thresholdMet = legalBalance >= (capitalTotal * 3);
 
     return {
-        ledgerProof:source.proof, orderMessage,
+        ledgerProof:source.proof, depreciation:source.depreciation, orderMessage,
         capitalPending:source.capital_pending,
         donationPending:source.donation_pending,
         year: targetYear,
@@ -11179,6 +11241,30 @@ function rememberClosingDraft() {
     else {closingYearManualTaxes.set(closingActiveYear,manual);if(taxEdited)changes.closingTaxExpenseInput=manual;}
     if(Object.keys(changes).length)closingYearDrafts.set(closingActiveYear,changes);else closingYearDrafts.delete(closingActiveYear);
 }
+function renderClosingDepreciation(ctx,scope) {
+    const box=document.getElementById('closingDepreciation'), plan=ctx.depreciation;
+    const count=Number(plan?.created)+Number(plan?.corrected);
+    box.hidden=ctx.isClosed||!count||!plan?.version||!canPerform('accounting.edit');
+    const button=box.querySelector('button');
+    button.onclick=null;
+    if(box.hidden)return;
+    const label=box.querySelector('span');
+    label.textContent=ctx.year+'년 미반영 감가상각 '+count+'건 · '+Number(plan.delta).toLocaleString('ko-KR')+'원';
+    button.disabled=false;
+    button.onclick=async()=>{
+        const current=()=>accountingReadScopeCurrent(scope)&&closingPreparedScope===scope;
+        if(!current()||button.disabled||accountingReadTasks.has('closing'))return;
+        button.disabled=true;
+        let reload=false;
+        try {
+            await startAtomicAccountingRequest(scope,'depreciation',plan.version,{
+                cashback:{depreciation_year:ctx.year},
+                present:(_,message,state)=>{if(current()){label.textContent=message;reload=state==='posted';}}
+            });
+            if(reload&&current())await refreshClosingContext();
+        }finally{if(current())button.disabled=false;}
+    };
+}
 function refreshClosingContext() {
     const yearVal = Number(document.getElementById("closingYearInput").value);
     if (!Number.isInteger(yearVal)||yearVal<2023||yearVal>2100) {document.getElementById('closingYearDetails').classList.add('invisible');closingPreparedScope=null;cancelAccountingRead('closing');document.getElementById('btnClosingRun').disabled=true;document.getElementById('closingReadStatus').textContent=yearVal>0&&yearVal<2023?'2023년 이전 결산은 자동 세율 계산을 지원하지 않습니다.':'결산 연도를 확인해 주세요.';return Promise.resolve(false);}
@@ -11198,6 +11284,7 @@ function refreshClosingContext() {
         ? (closingTaxExpenseManual?latest.closingTaxExpenseInput:undefined) : savedManualTax;
     if(manualTax===undefined)delete preserve.closingTaxExpenseInput;else preserve.closingTaxExpenseInput=manualTax;
     closingContext=ctx;closingPreparedScope=scope;closingLegalManual=false;
+    renderClosingDepreciation(ctx,scope);
     for(const id of Object.keys(before))document.getElementById(id).value='0';
     document.getElementById("closingPrepaidNationalTaxInput").value = String(ctx.prepaidTaxSummary?.national || 0);
     document.getElementById("closingPrepaidLocalTaxInput").value = String(ctx.prepaidTaxSummary?.local || 0);
@@ -11679,7 +11766,7 @@ function confirmSync(type) {
 
     // (2) 전자결재 연동
     else if (type === 'approval') {
-        if (approvalSyncBusy || payrollRecoveryBusy) return;
+        if (approvalSyncBusy || inventoryPaymentOpen || payrollRecoveryBusy) return;
         const paymentScope = accountingReadScope('tabSync', {valid:()=>canPerform('accounting.edit')});
         if (!accountingReadScopeCurrent(paymentScope)) return;
         if(hasPendingApprovalFollowup())return checkAccountingExpenseResult();
@@ -11714,7 +11801,21 @@ function confirmSync(type) {
             if (previewError) return notify("오류", "미리보기 조회 실패: " + previewError.message);
             if (!approvals || approvals.length === 0) return notify("알림", "불러올 결재 건이 없습니다.");
 
-            const targetDocs = filterPending(previewTargetState.targetDocs);
+            const pending=filterPending(previewTargetState.targetDocs);
+            const inventory=d=>!window.ExpoRuntimeBridge&&d.expense_snapshot?.inventory_purchase?.enabled===true&&
+                d.expense_snapshot.inventory_purchase.accounting_mode==='gross_v2';
+            const ids=pending.filter(inventory).map(d=>d.id);
+            const targetDocs=pending.filter(d=>!inventory(d));
+            if(ids.length){
+                try{
+                    if(!await loadInventoryImports(ids,paymentScope,current))return;
+                }catch(_){return notify('재고 매입','재고 매입 원가와 증빙을 불러오지 못했습니다. 다시 확인해 주세요.');}
+                document.getElementById('inventoryReviewPanel').scrollIntoView({block:'nearest'});
+                if(!targetDocs.length)return;
+            }else if(inventoryPane()==='tabSync'){
+                renderAssetPurchaseReviews([]);
+                document.getElementById('inventoryReviewPanel').hidden=!document.querySelector('#assetPurchaseReviewRows [data-accounting-key]');
+            }
             if (targetDocs.length === 0) return notify("알림", pendingExpense().size?'지출 연동 결과를 먼저 확인해 주세요.':previewTargetState.targetDocs.length
                 ? '급여 저장 결과 확인을 먼저 이용해 주세요.' : '이미 모두 연동되었습니다.');
 
@@ -11730,20 +11831,45 @@ function confirmSync(type) {
             },previewLookups,lookupJob,current);
             if(!withholdingPass||!current())return;
             if(withholdingPass.plan.error)return notify('오류','원천세 근거 조회를 완료하지 못했습니다. 다시 확인해 주세요.');
-            const withholdingPayments = await window.CoopWithholdingPayment.collect(withholdingPass.plan.candidates, today);
+            const taxOnly=withholdingPass.plan.candidates.length===targetDocs.length&&!withholdingPass.retried;
+            const insuranceOnly=targetDocs.every(doc=>isInsuranceApproval(doc)&&!getAccountingApprovalAdjustmentType(doc))&&!window.ExpoRuntimeBridge;
+            const insurancePreview=new Map();
+            if(insuranceOnly){
+                const auto=targetDocs.some(d=>window.CoopInsurancePayment.isAuto(d.expense_snapshot?.insurance));
+                const [basis,setting]=await Promise.all([
+                    readApprovalInsuranceBasis(targetDocs,myInfo,existingSet,previewLookups),
+                    auto?loadInsuranceAutoDebitDiscountSetting():{error:null}]);
+                if(!current())return;
+                if(basis.error||setting.error)return notify('4대보험','납부 장부와 자동이체 감액 설정을 확인하지 못했습니다. 다시 확인해 주세요.');
+                for(const d of targetDocs){
+                    const row=basis.snapshots.get(String(d.id));
+                    if(!row||!Array.isArray(row.billing_months))continue;
+                    const paid=Number(row.paid_gross),discount=Number(row.paid_discount);
+                    const calc=calculateInsurancePaymentAmounts(d.amount-paid,
+                        window.CoopInsurancePayment.isAuto(d.expense_snapshot.insurance)&&insuranceAutoDebitDiscountSetting.enabled,
+                        Math.max(0,insuranceAutoDebitDiscountSetting.amount-discount));
+                    if(!calc.valid||!Number.isSafeInteger(paid)||!Number.isSafeInteger(discount))continue;
+                    insurancePreview.set(String(d.id),{...calc,paid,version:row.version,
+                        label:'귀속월 '+row.billing_months.join(' · ')+(paid?' · 기납부 '+formatAssetWon(paid):'')+
+                        ' · 감액 '+formatAssetWon(calc.discountAmount)+' · 실제 출금 '+formatAssetWon(calc.cashAmount)});
+                }
+            }
+            const showInsurance=insuranceOnly&&insurancePreview.size===targetDocs.length;
+            const withholdingPayments = await window.CoopWithholdingPayment.collect(withholdingPass.plan.candidates, today,taxOnly);
             if (withholdingPayments === null || !current()) return;
             const expenseCandidates = targetDocs.filter(doc => window.CoopPaymentDates.eligible(doc) && !isSalaryLikeApproval(doc) && !isWithholdingTaxApproval(doc))
                 .map(doc => ({ doc, approvedDate: getApprovalJournalDate(doc, today),
                     scheduledDate: isInsuranceApproval(doc) ? parseApprovalInsurancePaymentDate(doc, '') : '' }));
-            if(expenseCandidates.length)await loadCards();
+            const wantsExpenseInputs=expenseCandidates.some(({doc})=>!isInsuranceApproval(doc));
+            if(wantsExpenseInputs)await loadCards();
             if(!current())return;
-            if(expenseCandidates.length&&!accountingEntryInputs?.projectsReady){
+            if(wantsExpenseInputs&&!accountingEntryInputs?.projectsReady){
                 await ensureAccountingEntryInputs(paymentScope.owner.coop_id);if(!current())return;
                 if(!accountingEntryInputs?.projectsReady)return notify("회계 구분",accBudgetConfig.projects()?"사업 목록을 확인하지 못했습니다. 다시 확인하세요.":"발전소 목록을 확인하지 못했습니다. 다시 확인하세요.");
             }
             const projects=Array.from(document.getElementById('projectSelect').options).filter(o=>!o.disabled&&o.value).map(o=>({name:o.value,site:o.dataset.site||null}));
             const expensePayments = await window.CoopPaymentDates.collect(expenseCandidates, today, {projects,cards:cardData,owner:paymentScope.identity,
-                hint:showAccBudget,
+                hint:showAccBudget,insurancePreview:showInsurance?insurancePreview:null,
                 accounts:()=>getApprovalReclassMasterRowsByTypes(APPROVAL_RECLASS_TARGET_TYPES),
                 taxFree:isTaxFreeMasterValue,
                 executionEnabled:!window.ExpoRuntimeBridge});
@@ -11814,16 +11940,24 @@ function confirmSync(type) {
                 previewPlanResult.blockedDocs.length > 0 ? `- 보류 사유\n${formatApprovalSyncBlockedDocs(previewPlanResult.blockedDocs)}` : ''
             ].filter(Boolean).join('\n');
 
-            await window.CoopWithholdingPayment.review(previewMsg, async () => {
+            const direct=!previewPass.retried&&!previewPlanResult.blockedDocs.length
+                &&previewPlanResult.plans.length===targetDocs.length
+                &&previewPlanResult.plans.every(p=>{
+                    if(taxOnly)return p.kind==='withholding_tax';
+                    const seen=showInsurance&&insurancePreview.get(String(p.approvalId));
+                    return seen&&p.kind==='insurance'&&seen.cashAmount===p.cashAmount&&seen.discountAmount===p.discountAmount&&
+                        seen.paid===p.partialPaid&&seen.version===p.insuranceBasisVersion;
+                });
+            const postReviewed=async () => {
                 if (!current()||hasPendingApprovalFollowup()) return;
-                await loadCards();
+                if(wantsExpenseInputs)await loadCards();
                 if (!current()) return;
                 const {error:runFetchError,existing:runExistingSet,targets:runTargetState}=await readTargets();
                 if(!current()) return;
                 if (runFetchError) return notify("오류", "데이터 조회 실패: " + runFetchError.message);
                 if (!runTargetState.targetDocs.length)
                     return notify('전표 다시 확인','미리보기 후 반영할 결재가 남아 있지 않습니다.');
-                const runTargetDocs = filterPending(runTargetState.targetDocs);
+                const runTargetDocs = filterPending(runTargetState.targetDocs).filter(d=>!inventory(d));
                 const runOptions={...reviewOptions,existingTransIds:runExistingSet,
                     existingSalaryPaymentMonths:runTargetState.existingSalaryPaymentMonths,recalculateSalaryCompanyShare:true};
                 const runPass=await readApprovalPlanWithRetry(runTargetDocs,today,writer,runOptions,lookupJob,current);
@@ -12138,7 +12272,9 @@ function confirmSync(type) {
                 refreshDashboard();
                 loadHistory();
                 loadApprovalUnclassifiedQueue({refresh:true});
-            });
+            };
+            if(direct)await postReviewed();
+            else await window.CoopWithholdingPayment.review(previewMsg,postReviewed);
           } catch (error) {
             if(approvalSyncVisit===initialVisit&&accountingReadScopeCurrent(paymentScope)) showAlert('연동 확인 실패', error?.message || '전자결재 연동 내용을 확인하지 못했습니다. 다시 시도해 주세요.');
           } finally {
@@ -12354,7 +12490,7 @@ function loadHistory(options = {}) {
 
 // As with the filing guide, share only requests for code, never users or business data.
 const accountingFeatureScripts = Object.freeze({
-    bank: ['accounting_bank_compare_v1_3.js?v=cf-f029310694137cdfce088b90546f569b', 'sha384-pjDMke/5DOqHZVq3vU+rMSskoDPpZoGhfiae2BgWWGsZfG0mn15R4Oaxrwy3fSrl', () => typeof window.CoopBankCompare?.open === 'function'],
+    bank: ['accounting_bank_compare_v1_3.js?v=cf-ae84d38f5a6ab9146fece990f742afc7', 'sha384-CJhO8QqxveiXLPWL/ZF/46RmK8FztBMaMysYUB6calujm3X1YtZ5zwcT4dSRn9JE', () => typeof window.CoopBankCompare?.open === 'function'],
     ledger: ['/erp/accounting_ledger_actions_v1_3.js?v=cf-d66d49684b84583f5f979e694f1613d6', 'sha384-vJvWssLixrQRjhFlvly1jnGVFFokQ3woawc++g7j3Zje03uQmEKTM+sJWJzimvg7', () => typeof window.CoopLedgerActions?.create==='function'],
     report: ['accounting_report_save.js?v=cf-b1ce7e714defd6a039e556d253798bff', 'sha384-FkWnGvFIdpaFB4Hw/2QIfpGIzUfcKhOEE7Bswtd6WU2f4A69JCbdgCK2ln+rRp2P', () => window.AccountingReportSave?.version === '1.0.0']
 });
@@ -12475,6 +12611,66 @@ for(const id of ['advanceMainTab','prepayModeTab','receivableModeTab']){
     document.getElementById(id)?.addEventListener('hide.bs.tab',invalidateAccountingFeatureVisit);
     document.getElementById(id)?.addEventListener('shown.bs.tab',mountAccountingLedgerActions);
 }
+let invoiceJournalSplit=null;
+function clearInvoiceSplit(){
+  invoiceJournalSplit=null;document.getElementById('invoiceSplitNote')?.remove();
+}
+document.getElementById('erpForm').addEventListener('input',e=>{
+ if(['inputAmount','vatCheck','payMethod'].includes(e.target.id)||['inputType','settleMode'].includes(e.target.name))clearInvoiceSplit();
+});
+function confirmedInvoiceSplit(){
+ const p=invoiceJournalSplit;
+ return p&&p.owner===accountingReadIdentity()&&document.getElementById('t1').checked&&document.getElementById('smNorm').checked
+   &&p.amount===Number(ERPNumberInput.raw(document.getElementById('inputAmount').value))?p:null;
+}
+async function transferToJournal(p,valid,close){
+ const field=id=>document.getElementById(id),identity=accountingReadIdentity(),actor=myInfo;
+ const current=()=>actor&&myInfo===actor&&identity===accountingReadIdentity()&&accountingDataAuthorized&&canPerform('accounting.edit')&&!document.hidden&&!window.frameElement?.hidden;
+ const ar=!!p.ar,invoice=!!p.buyer;
+ const amount=invoice?p.amount:p.deposit||p.withdrawal;
+ const desc=String(p.description||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+ if(!current()||!valid()||!Number.isSafeInteger(amount)||amount<=0||!/^20\d\d-\d\d-\d\d$/.test(p.date))throw Error();
+ const target=ar?'tabPrepay':'tabForm';
+ const tab=id=>document.querySelector('[data-bs-target="#'+id+'"]');
+ if(!tab(target)||tab(target).disabled||(!ar&&accountingEntrySaveContext))throw Error();
+ const capture=()=>JSON.stringify([...field(ar?'receivableMainPane':'erpForm').querySelectorAll('input,select,textarea')].map(accountingEntryFieldValue));
+ const old=capture();
+ const dirty=ar?['receivableSupply','receivableInDesc','receivableIncomeAccount','receivableVendorInput','receivableOutAmount','receivableOutDesc'].some(id=>field(id)?.value)||getSelectedReceivableVendor():
+ ['inputAmount','displayAccount','inputDesc','payerName','hiddenItem'].some(id=>field(id)?.value)||!field('smNorm').checked||field('payMethod').checked||hasRetainedAccountingEntryDraft();
+ const proof=await window.ERPReadDeadline.run(signal=>window.ERPReadDeadline.query(_supabase.rpc('erp_workflow_entry_scope',{p_coop:actor.coop_id}),signal));
+ if(proof.error||proof.data!==true||!current()||!valid())throw Error();
+ if(dirty&&!await window.CoopDialog.confirm((ar?'미수금 발생':'수입·지출 입력')+'에 작성 중인 내용이 있습니다. 가져온 값으로 바꿀까요?'))return false;
+ if(!current()||!valid()||capture()!==old||close&&!await close()||!current()||capture()!==old)return false;
+ const show=id=>bootstrap.Tab.getOrCreateInstance(tab(id)).show();
+ show(target);
+ if(!tab(target).classList.contains('active')||!current())return false;
+ const money=(id,n)=>{const el=field(id);el.value=String(n);el.dispatchEvent(new Event('input',{bubbles:true}));};
+ if(ar){
+    show('receivableMainPane');show('receivableInPane');
+    const sel=field('receivableVendorSelect');
+    if(![...sel.options].some(x=>x.value==='__custom__'))sel.add(new Option('직접 입력','__custom__'));
+    sel.value='__custom__';field('receivableVendorInput').classList.remove('hidden');
+    field('receivableVendorInput').value=p.buyer;
+    field('receivableInDate').value=p.date;field('receivableUseMonth').value=p.date.slice(0,7);
+    field('receivableInDesc').value=desc;field('receivableIncomeType').value='매출';
+    onReceivableVendorChange();setReceivableIncomeAccount('');
+    field('receivableVatToggle').checked=p.taxable;toggleReceivableVat();
+    money('receivableSupply',p.supply);money('receivableVat',p.tax);receivableVatManual=true;calcReceivableTotals();
+ }else{
+    resetAccountingFormAfterSave();resetAccountInput();
+    field(invoice?'t1':p.withdrawal?'t2':/이자/.test(desc)?'t_etc_rev':'t1').checked=true;
+    field('dateField').value=p.date;field('inputDesc').value=invoice?p.buyer+' · '+desc:desc;
+    money('inputAmount',amount);field('vatCheck').checked=!!p.taxable;
+    if(invoice){
+      invoiceJournalSplit={owner:identity,amount,supply:p.supply,tax:p.tax,taxable:p.taxable};
+      const n=document.createElement('div');n.className='small text-muted';n.id='invoiceSplitNote';
+      n.textContent='공급가액 '+p.supply.toLocaleString('ko-KR')+'원 · 부가세 '+p.tax.toLocaleString('ko-KR')+'원';
+      field('inputAmount').after(n);
+    }
+ }
+ return true;
+}
+
 async function openBankCompare(button) {
     if (!canPerform('accounting.view') && !canPerform('accounting.edit')) return showAlert('회계 조회 권한이 없습니다.');
     const visit = accountingFeatureVisit, yearField = document.getElementById('reportYearSelect'), year = yearField.value;
@@ -12487,7 +12683,7 @@ async function openBankCompare(button) {
     try {
         await loadAccountingFeature('bank');
         if (!current() || accountingBankOpening !== intent) return;
-        window.CoopBankCompare.open({client:_supabase,context:()=>myInfo&&accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit'))&&({coop_id:myInfo.coop_id,actor:String(myInfo.emp_id||myInfo.id||''),auth_user_id:myInfo.auth_user_id,year:Number(yearField.value)||currentAccountingKstYear()}),
+        window.CoopBankCompare.open({client:_supabase,transfer:(p,valid,close)=>transferToJournal(p,()=>current()&&valid(),close),context:()=>myInfo&&accountingDataAuthorized&&(canPerform('accounting.view')||canPerform('accounting.edit'))&&({coop_id:myInfo.coop_id,actor:String(myInfo.emp_id||myInfo.id||''),auth_user_id:myInfo.auth_user_id,year:Number(yearField.value)||currentAccountingKstYear()}),
             canEdit:()=>accountingDataAuthorized&&canPerform('accounting.edit'),edit:async transId=>window.CoopPaymentDates.edit(_supabase,[transId],async()=>{await refreshDashboard();await loadHistory();})});
     } catch (_) {
         if (current()) showAlert('통장 파일 대조', '통장 파일 대조를 불러오지 못했습니다. 버튼을 다시 눌러 주세요.');
