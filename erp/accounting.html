@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.301 | 보험료 납부와 급여 지원금 기준 일치 -->
+<!-- Version: v1.0.302 | 보험료 납부와 급여 지원금 기준 일치 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.301 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.302 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -238,7 +238,7 @@
 </script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v3.js?v=cf-366630f08c1c3d30c6136fe1e1779cd0" integrity="sha384-9iMaJ4e3qq0EDv0aMTLsP3YxkhycO6sPLSjF5FXBw0hQ+BBDk7wAtIIzsHr55Fd6" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v4.js?v=cf-b751e39d41e7f94491306ff794472c88" integrity="sha384-jZWPySYtD+46zSWwXJsPMv3fVcKAxMSV5nD20ugko0ua+RTAGwn4xreuy86GTFUe" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-3ba43e4f53f29124ffd33640edb76053" integrity="sha384-HqIlQiQExox55qWCm90rt9pkw+4yp22MlGeoTzUQVliwnJtPMne3HKlV0y4ptfOc" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
@@ -1328,11 +1328,11 @@
               <div class="row g-2">
                 <div class="col-sm-6">
                   <label class="small text-muted">근로자 지원합계</label>
-                  <input data-number-group type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriTotalEmpSupport" placeholder="0">
+                  <input data-number-group="won" type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriTotalEmpSupport" placeholder="0">
                 </div>
                 <div class="col-sm-6">
                   <label class="small text-muted">사업주 지원합계</label>
-                  <input data-number-group type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriTotalBizSupport" placeholder="0">
+                  <input data-number-group="won" type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriTotalBizSupport" placeholder="0">
                 </div>
               </div>
               <button class="btn btn-outline-primary btn-sm mt-2 w-100" type="button" data-durunuri-ready disabled onclick="applyDurunuriTotalCalculator()">직원별 배분</button>
@@ -1342,15 +1342,15 @@
               <div class="row g-2">
                 <div class="col-md-4">
                   <label class="small text-muted">국민연금 사회보험료 지원금</label>
-                  <input data-number-group type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriInvoicePensionSupport" placeholder="0">
+                  <input data-number-group="won" type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriInvoicePensionSupport" placeholder="0">
                 </div>
                 <div class="col-md-4">
                   <label class="small text-muted">실업급여보험료 사회보험료 지원금</label>
-                  <input data-number-group type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriInvoiceUnemploymentSupport" placeholder="0">
+                  <input data-number-group="won" type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriInvoiceUnemploymentSupport" placeholder="0">
                 </div>
                 <div class="col-md-4">
                   <label class="small text-muted">고용안정/직업능력개발보험료 지원금</label>
-                  <input data-number-group type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriInvoiceStabilitySupport" placeholder="0">
+                  <input data-number-group="won" type="number" min="0" step="1" class="form-control form-control-sm text-end" id="durunuriInvoiceStabilitySupport" placeholder="0">
                 </div>
               </div>
               <button class="btn btn-outline-primary btn-sm mt-2 w-100" type="button" data-durunuri-ready disabled onclick="applyDurunuriInvoiceCalculator()">고지서 기준 계산</button>
@@ -5559,7 +5559,7 @@ async function openDurunuriSupportModal() {
 }
 
 function parseDurunuriWon(value) {
-    const normalized = String(value ?? '').replace(/[^\d.-]/g, '');
+    const normalized = ERPNumberInput.raw(String(value ?? ''));
     const amount = Number(normalized || 0);
     if (!Number.isFinite(amount)) return 0;
     return Math.max(0, Math.round(amount));
@@ -5726,7 +5726,7 @@ function renderDurunuriSupportRows(items) {
                     <div class="x-small text-muted">확인 ${confirmed} + ERP ${tracked}</div>
                 </td>
                 <td>
-                    <input data-number-group
+                    <input data-number-group="won"
                         type="number"
                         min="0"
                         step="1"
@@ -5737,7 +5737,7 @@ function renderDurunuriSupportRows(items) {
                     >
                 </td>
                 <td>
-                    <input data-number-group
+                    <input data-number-group="won"
                         type="number"
                         min="0"
                         step="1"
@@ -5913,6 +5913,7 @@ function collectDurunuriSupportRowsFromInputs() {
             biz_support: parseDurunuriWon(bizEl?.value),
             expected_emp_support: parseDurunuriWon(base.suggested_emp_support ?? base.initial_emp_support),
             expected_biz_support: parseDurunuriWon(base.suggested_biz_support ?? base.initial_biz_support),
+            initial_audit_id: base.initial_audit_id ?? null,
             initial_emp_support: parseDurunuriWon(base.initial_emp_support),
             initial_biz_support: parseDurunuriWon(base.initial_biz_support),
             initial_memo: String(base.initial_memo || ''),
@@ -5959,7 +5960,8 @@ async function saveDurunuriSupportRows() {
             actor_emp_id: myInfo?.emp_id || null,
             actor_name: myInfo?.emp_name || null,
             origin: 'manual_exception',
-            allocation_version: durunuriHasProtectedAllocation ? module.ALLOCATION_VERSION : undefined,
+            payroll_managed: !!list.review,
+            allocation_version: durunuriHasProtectedAllocation || list.review ? module.ALLOCATION_VERSION : undefined,
             rows
         },accountingDurunuriControl(list.scope,()=>currentDurunuriSupportList()===list&&!list.needsRefresh));
         const confirmedHere = currentDurunuriSupportList() === list && !list.needsRefresh;

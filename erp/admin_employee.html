@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.247
+Version: v1.0.248
 Change: 2026-12-31 - 전원 확정 시 급여 회계 반영·미지급 정정 및 지급 상태.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
@@ -18,7 +18,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.247 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.248 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -3947,7 +3947,7 @@ const employeeFeatureAssets = (() => {
         SalarySlipPrintV3:'salary_slip_print_v3.js',
         ExpoEmployeeCertificate:'expo_employee_certificate.js?v=20261022-1',
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
-        PayrollDurunuriModule:'payroll_durunuri_ledger_v3.js?v=cf-366630f08c1c3d30c6136fe1e1779cd0',
+        PayrollDurunuriModule:'payroll_durunuri_ledger_v4.js?v=cf-b751e39d41e7f94491306ff794472c88',
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
         CoopLeaveCalendar:'/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d',
         ContractPayroll:'contract_payroll_v3.js',
@@ -3993,7 +3993,7 @@ const employeeFeatureAssets = (() => {
                 CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg',
-                PayrollDurunuriModule:'sha384-9iMaJ4e3qq0EDv0aMTLsP3YxkhycO6sPLSjF5FXBw0hQ+BBDk7wAtIIzsHr55Fd6',
+                PayrollDurunuriModule:'sha384-jZWPySYtD+46zSWwXJsPMv3fVcKAxMSV5nD20ugko0ua+RTAGwn4xreuy86GTFUe',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
