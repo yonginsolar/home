@@ -37,7 +37,7 @@
    ['판매비와 관리비','selling','회계관리 결산보고서의 판매비와관리비(비용 합계)'],
    ['영업손익','operating','회계관리 결산보고서 → 영업손익'],
    ['영업외수익','otherRevenue','회계관리 손익계산서 → 영업외수익'],
-   ['영업외비용','otherExpense','현재 결산보고서 원천에는 별도 구분 없음'],
+   ['영업외비용','otherExpense','회계관리 손익계산서 → 영업외비용'],
    ['법인세차감전손익','pretax','당기순손익 + 원장에 기록된 법인세비용'],
    ['법인세 등','tax','조회기간에 원장에 기록된 법인세비용'],
    ['당기순손익','net','회계관리 결산보고서 → 당기순손익'],
@@ -98,5 +98,5 @@
   element.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.repeat&&e.target.matches('button'))e.preventDefault();});show(0);
   return Object.freeze({update(values){generation++;message.textContent='';for(const[key,item]of outputs){const value=values[key];item.value=typeof value==='string'?value:typeof value?.copy==='string'?value.copy:'';item.noCopy=value?.copyable===false;item.output.textContent=typeof value?.display==='string'?value.display:item.value;item.copy.hidden=!item.value||item.noCopy;item.copy.disabled=item.busy||item.noCopy||!current();}const a=element.querySelector('[data-disclosure-assembly]');a.textContent=values.assemblyYears||'';},invalidate(){generation++;message.textContent='';for(const item of outputs.values())item.copy.disabled=true;},step:()=>active,finance,activity});
  }
- root.RegistryDisclosureFields=Object.freeze({mount,version:'1.4.1'});
+ root.RegistryDisclosureFields=Object.freeze({mount,version:'1.4.2'});
 })(window);

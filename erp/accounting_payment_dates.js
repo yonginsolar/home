@@ -1,4 +1,4 @@
-/* v1.3.6 — optional expense classification at payment confirmation. */
+/* v1.3.7 — optional expense classification at payment confirmation. */
 (function () {
     'use strict';
     let active = null, activeExpenseClose = null, salaryActive = null, editing = false, draftOwner = '';
@@ -76,6 +76,19 @@
     }
     const closeExpense = () => activeExpenseClose?.();
     // Optional in-place classification. Nothing is persisted until the reviewed posting.
+    const proofs=["세금계산서","카드(공제)","카드(불공제)","기타(영수증)","금융거래","원천징수","내부기표"];
+    const suggest=(card,vat)=>card?(vat?'카드(공제)':'카드(불공제)'):(vat?'세금계산서':'기타(영수증)');
+    function proofSelect(card,vat,chosen){
+        const sel=el('select','form-select form-select-sm');
+        sel.setAttribute('aria-label','증빙 구분');
+        sel.style.flex='0 1 10rem';
+        sel.replaceChildren(...proofs.map(p=>new Option(p,p)));
+        sel.value=chosen||suggest(card,vat);
+        if(chosen)sel.dataset.manual='1';
+        sel.addEventListener('change',()=>{sel.dataset.manual='1';});
+        return sel;
+    }
+    window.CoopAccountingProof=Object.freeze({suggest,select:proofSelect});
     function classify(section,check,doc,draft,options,index){
         if(!options.accounts)return null;
         const master=options.accounts();
@@ -91,6 +104,7 @@
         for(const row of master)choices.set(row.Item+' · '+row.Type,row);
         const match=q=>choices.get(q)||([...choices.values()].filter(x=>x.Item===q).length===1&&master.find(x=>x.Item===q));
         let rows=[];
+        section.addEventListener('change',()=>rows.forEach(row=>row.update()));
         function add(){
             if(!rows.length)list.replaceChildren(...Array.from(choices.keys(),k=>new Option(k,k)));
             const row=el('div','mt-2'),line=el('div','d-flex flex-wrap align-items-center gap-2');
@@ -102,7 +116,12 @@
             const vat=el('input','form-check-input'),label=el('label','small');
             vat.type='checkbox';label.append(vat,' 부가세 포함');label.hidden=true;
             account.oninput=()=>{const m=match(account.value.trim());label.hidden=!m||m.Type!=='비용'||options.taxFree(m.tax_free);if(label.hidden)vat.checked=false;};
-            const entry={row,account,amount,vat};
+            const isCard=()=>draft.method==='card'||['credit_card','check_card'].includes(doc.expense_snapshot?.payment_method);
+            const proof=proofSelect(isCard(),false);
+            const update=()=>{if(!proof.dataset.manual)proof.value=suggest(isCard(),vat.checked);};
+            const entry={row,account,amount,vat,proof,update};
+            account.addEventListener('input',update);
+            vat.addEventListener('change',update);
             amount.oninput=()=>{
                 const other=rows.find(x=>x!==entry)?.amount;
                 if(rows.length!==2||!amount.validity.valid||!other.validity.valid)return;
@@ -111,7 +130,7 @@
                 ERPNumberInput.refresh(other.parentNode);
             };
             rows.push(entry);
-            line.append(account,amount,label,btn('삭제',()=>{rows=rows.filter(x=>x!==entry);row.remove();paint();}));
+            line.append(account,amount,proof,label,btn('삭제',()=>{rows=rows.filter(x=>x!==entry);row.remove();paint();}));
             row.append(line);body.append(row);paint();account.focus();
         }
         function paint(){
@@ -123,7 +142,7 @@
         wrap.append(bar,list,body);section.append(wrap);paint();check.addEventListener('change',paint);
         return ()=>{
             if(!rows.length)return;
-            const result=rows.map(({account,amount,vat})=>{
+            const result=rows.map(({account,amount,vat,proof})=>{
                 const m=match(account.value.trim());
                 if(!m){account.focus();throw Error('목록에서 계정과목을 선택하세요.');}
                 const n=rows.length===1?total():Number(ERPNumberInput.raw(amount.value));
@@ -131,7 +150,7 @@
                     amount.focus();throw Error('분할 금액을 확인하세요.');
                 }
                 const tax_free=options.taxFree(m.tax_free);
-                return {account:m.Item,type:m.Type,amount:n,tax_free,use_vat:m.Type==='비용'&&!tax_free&&vat.checked};
+                return {account:m.Item,type:m.Type,amount:n,proof:proof.value,tax_free,use_vat:m.Type==='비용'&&!tax_free&&vat.checked};
             });
             if(result.reduce((n,r)=>n+r.amount,0)!==total())throw Error('분할 합계와 미분류 금액이 다릅니다.');
             return result;
@@ -421,5 +440,5 @@
             ui.modal.show();
         } catch (error) { editing = false; if (ui) ui.root.remove(); window.showAlert('날짜 수정 확인', error.message); }
     }
-    window.CoopPaymentDates = { version: '1.3.6', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
+    window.CoopPaymentDates = { version: '1.3.7', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
 })();

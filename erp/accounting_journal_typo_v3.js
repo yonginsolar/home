@@ -203,7 +203,7 @@
             phase = 'unknown'; note('앞서 보낸 날짜 수정의 결과를 먼저 확인해 주세요.'); render();
         } };
     }
-    async function open({ client, transId, transIds, owner, current, opener, refresh }) {
+    async function open({ executionLocked=false, client, transId, transIds, owner, current, opener, refresh }) {
         const ids = Array.isArray(transIds) ? [...new Set(transIds.filter(id => typeof id === 'string' && id))].slice(0,10) : [];
         const canCorrectAmount = /^APR-[1-9]\d{0,15}$/.test(transId);
         if (active || !owner || (!canCorrectAmount && !ids.length) || !current()) return;
@@ -375,6 +375,65 @@
         dialog.append(amountPanel); doc.body.append(dialog);
 
         let info = null, phase = 'loading', controller = null, ticket = 0, mode = null, datePanel;
+        const proofMode=el('button','btn btn-outline-primary','증빙 구분 수정'),proofPanel=el('section','p-3');
+        const proofTx=el('select','form-select mb-2'), line=el('select','form-select mb-2'),proof=CoopAccountingProof.select(false,false);
+        const submitProof=el('button','btn btn-primary','증빙 저장'),statusProof=el('div','small my-2'),cancelProof=el('button','btn btn-outline-secondary me-2','닫기');
+        proofMode.type=submitProof.type=cancelProof.type='button';
+        proofTx.setAttribute('aria-label','증빙을 수정할 전표');line.setAttribute('aria-label','전표 행');
+        proofTx.replaceChildren(...ids.map((id,i)=>new Option((i?'관련':'원')+'전표 · '+id,id)));
+        proofTx.value=ids.find(id=>id.startsWith('APR-RCLS-'))||ids[0]||'';
+        proofTx.hidden=ids.length<2; statusProof.setAttribute('role','status');
+        proofPanel.append(proofTx,line,proof,statusProof,cancelProof,submitProof);proofPanel.hidden=true;
+        let proofRows=[],pendingProof=false;
+        function selectProof(){
+            const r=proofRows[line.selectedIndex];
+            proof.value=r?.proof||'';
+            statusProof.textContent='기존 증빙: '+(r?.proof||'미입력');
+            submitProof.disabled=!proof.value||proof.value===r?.proof;
+        }
+        function proofBusy(busy){
+            proofTx.disabled=line.disabled=proof.disabled=submitProof.disabled=busy;
+            pendingProof=busy;updateModes();
+        }
+        async function proofRequest(save){
+            if(!live()||mode!=='proof'||(save&&pendingProof))return;
+            const n=++ticket, row=proofRows[line.selectedIndex];
+            const args={p_action:save?'save':'inspect',p_coop:owner[1],p_trans:proofTx.value};
+            if(save){
+                if(!row||!proof.value||proof.value===row.proof)return;
+                Object.assign(args,{p_token:row.token,p_proof:proof.value});
+            }
+            proofBusy(true);statusProof.textContent=save?'저장 중…':'조회 중…';
+            const ctl=new AbortController();controller=ctl;
+            const timer=setTimeout(()=>ctl.abort(),15000);
+            try {
+                const {data,error}=await client.rpc('accounting_journal_proof',args).abortSignal(ctl.signal);
+                if(error)throw error;
+                if(save){
+                    if(!['saved','unchanged'].includes(data?.state))throw Error();
+                    markChanged();
+                    if(live())dialog.close();return;
+                }
+                if(!live()||mode!=='proof'||n!==ticket)return;
+                if(!Array.isArray(data)||!data.length)throw Error();
+                proofRows=data;
+                line.replaceChildren(...data.map((r,i)=>new Option((i+1)+'. '+r.account+' · '+(r.debit?'차변 ':'대변 ')+won(r.debit||r.credit),r.token)));
+                line.selectedIndex=Math.max(0,data.findIndex(r=>Number(r.debit)>0));
+                proofBusy(false);selectProof();
+            }catch(error){
+                if(!live()||mode!=='proof'||n!==ticket)return;
+                proofBusy(false);
+                line.disabled=proof.disabled=true;proofRows=[];
+                statusProof.textContent=error.code==='42501'?'수정 권한이 없습니다.':error.code==='PT409'?'전표가 바뀌었습니다. 다시 조회해 주세요.':save?'저장 결과와 마감 여부를 다시 확인해 주세요.':'전표를 불러오지 못했습니다.';
+                submitProof.textContent='다시 조회';
+            }finally{clearTimeout(timer);}
+        }
+        submitProof.onclick=()=>{const save=!!proofRows.length;submitProof.textContent='증빙 저장';void proofRequest(save);};
+        line.onchange=selectProof;proofTx.onchange=()=>{submitProof.textContent='증빙 저장';void proofRequest(false);};
+        proof.onchange=()=>{submitProof.disabled=!proof.value||proof.value===proofRows[line.selectedIndex]?.proof;};
+        cancelProof.onclick=()=>dialog.close();proofMode.onclick=()=>changeMode('proof');
+        modes.append(proofMode);amountMode.hidden=executionLocked;
+        dialog.append(proofPanel);
         const view = { key, markRelatedChange() { draft.changed = true; }, reconcile() {
             if (!live()) return;
             if (mode === 'amount') {
@@ -387,20 +446,22 @@
         function updateModes() {
             const amountBusy = draft.writing || !!draft.request;
             const dateBusy = draft.date.writing || !!draft.date.pending;
-            for (const [button, name, blocked] of [[dateMode,'date',amountBusy],[amountMode,'amount',dateBusy]]) {
+            for (const [button, name, blocked] of [[dateMode,'date',amountBusy||pendingProof],[amountMode,'amount',dateBusy||pendingProof],[proofMode,'proof',dateBusy||amountBusy]]) {
                 button.setAttribute('aria-pressed', String(mode === name));
                 button.classList.toggle('active', mode === name);
                 button.disabled = mode !== name && blocked;
             }
         }
         function changeMode(next) {
-            if (!live() || next === mode || (next === 'date' ? dateMode.disabled : amountMode.disabled)) return;
+            if (!live() || next === mode || (next==='proof'?proofMode.disabled:next === 'date' ? dateMode.disabled : amountMode.disabled)) return;
             if (mode === 'amount') { ticket++; controller?.abort(); }
             else datePanel?.cancelRead();
             mode = next;
+            proofPanel.hidden=mode!=='proof';
             amountPanel.hidden = mode !== 'amount';
             if (datePanel) datePanel.node.hidden = mode !== 'date';
             updateModes();
+            if (mode === 'proof'){submitProof.textContent='증빙 저장';return proofRequest(false);}
             if (mode === 'date') return datePanel.open();
             if (!canCorrectAmount && !interest) {
                 phase = 'saved';

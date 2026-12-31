@@ -1,4 +1,4 @@
-/* v1.2.0 — verify the old request before reviewing a changed selection. */
+/* v1.2.1 — verify the old request before reviewing a changed selection. */
 (function(root){
  'use strict';
  const sourceId=/^[1-9][0-9]{0,15}$/;
@@ -186,7 +186,7 @@
      say('선택한 계정과목과 금액을 다시 확인해 주세요.',who);return;
     }
     t.items.push({source:{source_id:String(s.sourceId),trans_id:s.transId,date:s.date,amount:s.amount,project:s.project,description:s.description},
-     account:r.input.value.trim(),type:String(a.Type||'').trim(),use_vat:!!document.getElementById('approvalReclassVat-'+s.domKey)?.checked});
+     account:r.input.value.trim(),type:String(a.Type||'').trim(),proof:document.getElementById('approvalProof-'+s.domKey).value,use_vat:!!document.getElementById('approvalReclassVat-'+s.domKey)?.checked});
    }
    if(!sameSelection(t)||!claimRows(t)){say('목록을 다시 확인한 뒤 진행해 주세요.',who);return;}
    busy=true;api.sync();
@@ -196,7 +196,7 @@
     if(!sameSelection(t)||!holdsRows(t))return;
     if(!preview?.verified||!Array.isArray(preview.items)||preview.items.length!==rows.length)throw Error('RECLASS_UNVERIFIED');
     t.expected=preview.items;
-    const lines=preview.items.map((p,i)=>`${i+1}. ${p.source.description||'지출결의'} → ${p.account} · ${Number(p.source.amount).toLocaleString()}원${p.vat?' (부가세 '+Number(p.vat).toLocaleString()+'원)':''}`);
+    const lines=preview.items.map((p,i)=>`${i+1}. ${p.source.description||'지출결의'} → ${p.account} · ${p.proof} · ${Number(p.source.amount).toLocaleString()}원${p.vat?' (부가세 '+Number(p.vat).toLocaleString()+'원)':''}`);
     if(!await api.confirm(`${rows.length}건 · 합계 ${Number(preview.total).toLocaleString()}원을 재분류할까요?\n\n${lines.join('\n')}`))return;
     const stillValid=()=>sameSelection(t)&&holdsRows(t);
     t.entry=await receipts.claim({sources:rows.map(r=>String(r.item.sourceId)).sort(),started:Date.now()},stillValid);
@@ -235,5 +235,5 @@
   check?.addEventListener('click',()=>void recover());
   return Object.freeze({sync,review,recover,pendingKeys,markEdited,leave,isBusy:()=>busy||!!savedFor(owner()).entry});
  }
- root.AccountingReclassBulk=Object.freeze({version:'1.2.0',create,storageKey:keyFor});
+ root.AccountingReclassBulk=Object.freeze({version:'1.2.1',create,storageKey:keyFor});
 })(window);

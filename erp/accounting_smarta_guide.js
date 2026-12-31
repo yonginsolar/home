@@ -1,4 +1,4 @@
-/* 법인세 따라 하기 1.4.1. 확인한 ERP 결산 계정을 표준재무제표 칸에 연결한다. */
+/* 법인세 따라 하기 1.5.1. 확인한 ERP 결산 계정을 표준재무제표 칸에 연결한다. */
 (function (host) {
     'use strict';
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -26,7 +26,7 @@
         const normalize=name=>name.replace(/\s/g,'');
         const rows=[];
         for(const [form,code,label,group,names,why] of standardFields){
-            const source=m.items[group].filter(row=>names.includes(normalize(row.name)));
+            const source=(code==='218'&&m.items.other_expenses?[{name:'법인세비용',amount:m.values.tax_expense}]:m.items[group]).filter(row=>names.includes(normalize(row.name)));
             if(!source.length||new Set(source.map(r=>normalize(r.name))).size!==source.length)continue;
             // '현금 및 현금성자산' 집계와 구성 계정을 다시 더하지 않는다.
             if(code==='3'&&source.length>1&&source.some(r=>normalize(r.name)==='현금및현금성자산'))continue;
@@ -59,9 +59,15 @@
         if (!/^\d{4}-\d{2}-\d{2}$/.test(row.period_start) || !/^\d{4}-\d{2}-\d{2}$/.test(row.period_end) || row.period_start>row.period_end || !row.period_end.startsWith(String(year))) throw new Error('REPORT_INVALID');
         if (typeof s.is_closed!=='boolean') throw new Error('REPORT_INVALID');
         const values={}; for(const [k] of totals) values[k]=number(s[k]);
+        if(Array.isArray(s.other_expenses)) {
+            values.total_other_expenses=number(s.total_other_expenses);
+            values.tax_expense=number(s.tax_expense);
+            values.operating_income=number(s.operating_income);
+            values.pretax_income=number(s.pretax_income);
+        }
         values.total_equity=s.total_equity==null?null:number(s.total_equity);
         const balanced=values.total_equity==null?null:BigInt(values.total_assets)===BigInt(values.total_liabilities)+BigInt(values.total_equity);
-        const items={}; for(const [k] of groups) {
+        const items={}; for(const [k] of (Array.isArray(s.other_expenses)?[...groups,['other_expenses']]:groups)) {
             if (!Array.isArray(s[k]) || s[k].length>2000) throw new Error('REPORT_INVALID');
             items[k]=s[k].map(r=>{
                 if(typeof r.name!=='string' || !r.name.trim() || r.name.length>200) throw new Error('REPORT_INVALID');
@@ -91,7 +97,7 @@
         const ready=readyReport(m);
         const note=!m.fullYear||!m.closed?'신고에 사용할 사업연도와 최종 마감본을 확인하세요.':m.balanced===false?'자산과 부채·자본 합계가 다릅니다. 최종 결산을 확인하세요.':m.balanced===null?'자본 합계가 빠져 있습니다. 최종 결산을 확인하세요.':'';
         const table=(rows,caption)=>`<div class="ag-table-wrap"><table><caption>${caption}</caption><thead><tr><th>ERP 항목</th><th>금액</th></tr></thead><tbody>${rows.map(([name,v])=>`<tr><th scope="row">${esc(name)}</th><td>${v===null?'확인 필요':v.toLocaleString('ko-KR')+'원'}</td></tr>`).join('')}</tbody></table></div>`;
-        return `<p class="ag-result-title">${m.year}년 결산보고서 · ${esc(m.start)} ~ ${esc(m.end)}</p><p>보고서 생성일 ${esc(m.generated)||'확인 필요'} · ${m.closed?'손익마감 반영':'손익마감 전'}</p>${note?`<p class="ag-notice">${note}</p>`:''}${ready?`<div class="ag-confirmed ag-verified">${copyDate(m.start,'사업연도 시작일')}${copyDate(m.end,'사업연도 종료일')}</div>${standardHtml(m)}`:''}${table([...totals.slice(0,2),['total_equity','자본 합계'],...totals.slice(2)].map(([k,n])=>[n,m.values[k]]),'ERP 결산보고서 대조 금액')}${groups.map(([k,n])=>`<details class="ag-source"><summary>${n} 세부 금액</summary>${m.items[k].length?table(m.items[k].map(r=>[r.name,r.amount]),esc(n)+' 계정별 금액'):'<p>해당 보고서에 표시된 계정이 없습니다.</p>'}</details>`).join('')}<p>과세표준·공제감면·기납부세액은 조정 서식과 증빙에서 확인하세요.</p>`;
+        return `<p class="ag-result-title">${m.year}년 결산보고서 · ${esc(m.start)} ~ ${esc(m.end)}</p><p>보고서 생성일 ${esc(m.generated)||'확인 필요'} · ${m.closed?'손익마감 반영':'손익마감 전'}</p>${note?`<p class="ag-notice">${note}</p>`:''}${ready?`<div class="ag-confirmed ag-verified">${copyDate(m.start,'사업연도 시작일')}${copyDate(m.end,'사업연도 종료일')}</div>${standardHtml(m)}`:''}${table([...totals.slice(0,2),['total_equity','자본 합계'],...(m.items.other_expenses?[totals[2],['total_expenses','판매비와관리비'],['operating_income','영업이익(손실)'],totals[4],['total_other_expenses','영업외비용'],...(m.values.tax_expense?[['pretax_income','법인세 차감 전 이익(손실)'],['tax_expense','법인세비용']]:[]),totals[5]]:totals.slice(2))].map(([k,n])=>[n,m.values[k]]),'ERP 결산보고서 대조 금액')}${(m.items.other_expenses?[...groups.map(x=>x[0]==='expenses'?['expenses','판매비와관리비']:x),['other_expenses','영업외비용']]:groups).map(([k,n])=>`<details class="ag-source"><summary>${n} 세부 금액</summary>${m.items[k].length?table(m.items[k].map(r=>[r.name,r.amount]),esc(n)+' 계정별 금액'):'<p>해당 보고서에 표시된 계정이 없습니다.</p>'}</details>`).join('')}<p>과세표준·공제감면·기납부세액은 조정 서식과 증빙에서 확인하세요.</p>`;
     }
     const steps=[
         ['신고 연도와 프로그램 준비',`<p>먼저 <b>어느 사업연도의 법인세를 신고하는지</b> 확인하세요. 2025년 1~12월 결산을 2026년에 신고한다면 국세청용 Smart A 2026 버전을 사용합니다.</p><p>${link('https://www.hometax.go.kr','홈택스')} 상단 검색창에서 <b>SmartA</b>를 검색하고 자료실의 최신 「법인세 무료작성프로그램」 게시글을 엽니다. ${link(manual,'2026년 공식 사용설명서 내려받기(압축파일)')}</p><p>설치파일의 압축을 풀어 Windows PC에 설치하고, 로그인 화면에서 버전과 <b>최신버전확인</b>을 확인하세요. 기존 자료가 있다면 재설치 전에 백업합니다.</p><div class="ag-notice">이 안내는 2026년 국세청 배포본 기준입니다. 적용 대상은 <b>2025년 12월~2026년 11월 결산 법인</b>입니다. 2026년 12월 결산은 다음 신고용 버전을 확인해야 합니다. 무료판은 소규모 영세사업자용이며 일반법인·비영리법인의 신고 경로는 구분됩니다.</div>${screen('login-2026','로그인과 회사등록',22)}`],
@@ -115,7 +121,7 @@
             error:e=>e.message==='YEAR_REQUIRED'?'결산 연도를 네 자리 숫자로 입력해 주세요.':e.message==='REPORT_INVALID'?'선택한 연도의 최종 결산보고서를 확인하세요.':generic(e),
             loading:'저장한 결산보고서를 확인하고 있습니다.',changed:'선택한 연도의 결산보고서를 불러오세요.'});
     }
-    const api={version:'1.4.1',mount,load,analyze,resultHtml,mapStandardFields};
+    const api={version:'1.5.1',mount,load,analyze,resultHtml,mapStandardFields};
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
     if(host)host.CoopSmartaGuide=api;
 })(typeof window!=='undefined'?window:null);

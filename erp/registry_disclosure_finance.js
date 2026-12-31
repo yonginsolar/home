@@ -40,7 +40,16 @@ function normalizeAccountingReportType(type, account) {
     return String(type || '').trim();
 }
 
-function buildClosingIncomeSummary(rows) {
+function buildClosingIncomeSummary(rows, master=[]) {
+    const nonOp=new Set(['이자비용','대출이자','잡손실','기타비용','기부금']), incomeTax=new Set(['법인세','법인세비용']);
+    for (const m of master) {
+        const type=m.Type||m.type, item=String(m.Item||m.item||'').trim(), code=String(m.Code||m.code||'').trim();
+        if (!item||!['비용','영업외비용'].includes(type)) continue;
+        if(code==='218')incomeTax.add(item);
+        if(type==='영업외비용'||/^9[3-9][0-9]$/.test(code)||['이자비용','잡손실','기부금'].includes(String(m.Standard||m.standard||'').trim()))nonOp.add(item);
+    }
+    const otherExp=Object.create(null),taxExp=Object.create(null);
+    let tOtherExp=0,tTax=0;
     const balances = {};
     const rev = {};
     const exp = {};
@@ -58,13 +67,16 @@ function buildClosingIncomeSummary(rows) {
 
         if (!balances[account]) balances[account] = { type, amount: 0 };
 
-        if (type === '비용') {
+        if (type === '비용'||type==='영업외비용') {
             const amount = debit - credit;
             if (!amount) return;
             balances[account].type = type;
             balances[account].amount += amount;
-            exp[account] = (exp[account] || 0) + amount;
-            tExp += amount;
+            const group=incomeTax.has(account)?taxExp:(type==='영업외비용'||nonOp.has(account))?otherExp:exp;
+            group[account]=(group[account]||0)+amount;
+            if(group===exp)tExp+=amount;
+            else if(group===otherExp)tOtherExp+=amount;
+            else tTax+=amount;
             return;
         }
 
@@ -91,7 +103,8 @@ function buildClosingIncomeSummary(rows) {
         tRev,
         tExp,
         tOtherRev,
-        netIncome: tRev - tExp + tOtherRev
+        otherExp,tOtherExp,taxExp,tTax,nonOp,incomeTax,
+        netIncome: tRev - tExp + tOtherRev - tOtherExp - tTax
     };
 }
 
@@ -135,16 +148,19 @@ function validateAccountingReportSource(data, selection) {
   }
   const start=selection.year+'-01-01',all=data.journal_rows,period=all.filter(row=>row.Date>=start);
   if(!all.length)return {values:{},missing:['조회기준일까지 등록된 전표가 없습니다.'],start,end:selection.end,empty:true};
-  const rows=getClosingReportPeriodRows(period,selection.year),income=buildClosingIncomeSummary(rows),closed=period.some(row=>isClosingCarryforwardRow(row,selection.year));
+  const rows=getClosingReportPeriodRows(period,selection.year),income=buildClosingIncomeSummary(rows,data.master_rows),closed=period.some(row=>isClosingCarryforwardRow(row,selection.year));
   let assets=0,liabilities=0,equity=0,capital=0,reserveBalance=0,retained=0,reserveDisposition=0;
+  // Same treatment as the statement for prior open periods; a complete close nets to zero.
   for(const row of all){const account=normalizeAccountingReportAccountName(row),type=normalizeAccountingReportType(row.Type,account),dr=Number(row.Debit)-Number(row.Credit),cr=-dr;
    if(type==='자산')assets+=dr;else if(type==='부채')liabilities+=cr;else if(type==='자본'){equity+=cr;if(account==='출자금')capital+=cr;if(account==='법정적립금')reserveBalance+=cr;if(['이월이익잉여금','미처분이익잉여금','미처리결손금'].includes(account))retained+=cr;}
   }
+  const previous=all.filter(row=>row.Date<start);
+  if(previous.length){const opening=buildClosingIncomeSummary(previous,data.master_rows).netIncome;equity+=opening;retained+=opening;}
   for(const row of rows)if(normalizeAccountingReportType(row.Type,normalizeAccountingReportAccountName(row))==='자본'&&normalizeAccountingReportAccountName(row)==='법정적립금')reserveDisposition+=Number(row.Credit);
-  const net=income.netIncome,tax=income.exp['법인세비용']||0;
-  const values={assets,liabilities,equity:equity+(closed?0:net),capital,reserveBalance,retained:retained+(closed?0:net),revenue:income.tRev,selling:income.tExp,operating:income.tRev-income.tExp,otherRevenue:income.tOtherRev,pretax:net+tax,tax,net,reserveDisposition};
+  const net=income.netIncome,tax=income.tTax;
+  const values={assets,liabilities,equity:equity+(closed?0:net),capital,reserveBalance,retained:retained+(closed?0:net),revenue:income.tRev,selling:income.tExp,operating:income.tRev-income.tExp,otherRevenue:income.tOtherRev,otherExpense:income.tOtherExp,pretax:net+tax,tax,net,reserveDisposition};
   for(const n of Object.values(values))if(!Number.isSafeInteger(n))throw Error('ACCOUNTING_TOTAL');
-  return {values,missing:['매출총손익·영업외비용은 현재 결산보고서에서 별도로 구분되지 않습니다.'],start,end:selection.end,empty:false,hasPeriodRows:period.length>0};
+  return {values,missing:['매출총손익은 현재 결산보고서에서 별도로 구분되지 않습니다.'],start,end:selection.end,empty:false,hasPeriodRows:period.length>0};
  }
- root.DisclosureFinance=Object.freeze({summarize,version:'1.0.0'});
+ root.DisclosureFinance=Object.freeze({summarize,version:'1.1.1'});
 })(window);
