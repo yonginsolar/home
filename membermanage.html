@@ -6806,6 +6806,7 @@ let referralResumeTimer;
 function syncMemberReferralPanels(key){
  clearTimeout(referralResumeTimer);
  syncMyReferralCount(key);myReferralScore.sync(key);
+ if(key==='profile'&&!document.hidden&&portalHwaseongPointsOwner())portalHwaseongPointsView?.resumeMember();
 }
 function suspendReferralReads(){
  clearTimeout(referralResumeTimer);
@@ -6862,17 +6863,17 @@ function hidePortalHwaseongPoints(){
  const section=document.getElementById('portal-hwaseong-points');if(section)section.hidden=true;
 }
 function loadPortalHwaseongPointsAsset(){
- if(window.HwaseongActivityPoints?.version==='10.0.0')return Promise.resolve(window.HwaseongActivityPoints);
+ if(window.HwaseongActivityPoints?.version==='11.0.0')return Promise.resolve(window.HwaseongActivityPoints);
  if(portalHwaseongPointsAsset)return portalHwaseongPointsAsset;
  portalHwaseongPointsAsset=new Promise((resolve,reject)=>{
    const script=document.createElement('script');
    const finish=()=>{
      window.clearTimeout(timer);script.onload=script.onerror=null;
-     if(window.HwaseongActivityPoints?.version==='10.0.0')resolve(window.HwaseongActivityPoints);
+     if(window.HwaseongActivityPoints?.version==='11.0.0')resolve(window.HwaseongActivityPoints);
      else {script.remove();reject(Error('POINTS_LOAD_FAILED'));}
    };
    const timer=window.setTimeout(finish,15000);
-   script.src='/shared/activity_points_v10.js?v=cf-05e687f773b786bed209c8c8ec6ccf49';script.integrity='sha384-nIE6BGXMHvstBb4OGe3Xier1wr79498PTSUyG0UbZUXTRHPeWIHwD3/DW3v4ecVh';
+   script.src='/shared/activity_points_v11.js?v=cf-288df6f9e45ace29fa2a821d842d1371';script.integrity='sha384-sHJlVDpdCB3+zYpu2O8MYc8nQQW/W5Q7aBZUGMfiTUKZ+QoBxhzW8SDDtgOXbZS2';
    script.crossOrigin='anonymous';script.onload=finish;script.onerror=finish;document.head.append(script);
  }).catch(e=>{portalHwaseongPointsAsset=null;throw e;});
  return portalHwaseongPointsAsset;
@@ -9091,7 +9092,7 @@ activeAssets.push({ title: '누적 기부금', val: assets.total_donation, unit:
 
 // 3. 포인트
 if(!siteMemberProfile && (assets.current_points !== 0 || visiblePoints.length > 0)) {
-activeAssets.push({ title: '보유 포인트', val: assets.current_points, unit: 'P', icon: 'bi-coin', color: '#FF9800', type: 'point' });
+activeAssets.push({ title: portalActivityPointsProgram()?'기존 포인트':'보유 포인트', val: assets.current_points, unit: 'P', icon: 'bi-coin', color: '#FF9800', type: 'point' });
 }
 
 // 4. 배당금
@@ -10975,7 +10976,7 @@ html += `<tr>
 summaryEl.innerHTML = `총 기부액: <span class="text-danger fs-5 fw-bold ms-2">${Number(total).toLocaleString()}</span>원${getHistoryModalRecentNotice(type, data.length)}`;
 
 } else if(type === 'point') {
-title = '🪙 포인트 내역';
+title = portalActivityPointsProgram()?'🪙 기존 포인트 내역':'🪙 포인트 내역';
 // 상세 모드: 날짜 - 내용 - 변동
 html += '<tr class="table-warning"><th class="py-3 ps-3" style="width:30%">날짜</th><th class="py-3">내용</th><th class="text-end py-3 pe-3">변동</th></tr></thead><tbody>';
 const data = globalHistoryData.points || [];
@@ -11202,7 +11203,7 @@ html: `
                <div class="timeline-item" style="border-left-color: ${color};">
                    <div class="timeline-date">${formatMemberKstDate(p.created_at)}</div>
                    <div class="timeline-content">
-                       <h6 class="fw-bold" style="color:${color}"><i class="bi bi-coin me-1"></i>포인트 ${escapeHtml(p.transaction_type || '')}</h6>
+                       <h6 class="fw-bold" style="color:${color}"><i class="bi bi-coin me-1"></i>${portalActivityPointsProgram()?'기존 포인트':'포인트'} ${escapeHtml(p.transaction_type || '')}</h6>
                        <p class="fw-bold">${isPlus?'+':''}${Number(p.change_amount).toLocaleString()}P <small class="fw-normal text-muted">(${escapeHtml(p.reason || '')})</small></p>
                    </div>
                </div>`
