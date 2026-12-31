@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.298 | 급여 전원 확정 시 자동 반영과 실제 지급 확인 -->
+<!-- Version: v1.0.299 | 급여 전원 확정 시 자동 반영과 실제 지급 확인 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.298 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.299 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -6609,6 +6609,22 @@ async function readAccountingSalaryReview(ym) {
     }catch(error){return {error};}
 }
 
+function sameSalaryRecipients(snapshot, current) {
+    const approved = snapshot?.state?.rows;
+    // Legacy summaries have no staff keys. Never treat a partial set as a summary.
+    const key = row => String(row?.emp_id ?? '').trim();
+    if (!Array.isArray(approved) || !approved.some(key)) return !snapshot?.team_version;
+    if (!Array.isArray(current) || current.length !== approved.length) return false;
+    const pending = new Map(current.map(row => [key(row), row]));
+    if (pending.size !== current.length || pending.has('')) return false;
+    return approved.every(row => {
+        const id = key(row), actual = pending.get(id);
+        return actual && pending.delete(id) && ['pay_total','ded_total','net_pay'].every(field =>
+            row[field] != null && String(row[field]).trim() !== '' && Number.isFinite(Number(row[field]))
+            && Number(row[field]) === Number(actual[field]));
+    });
+}
+
 async function findCompletedSalaryApprovalForMonth(ym, currentSummary, review) {
     const normalizedYm=normalizeAccountingYm(ym);
     const {docs,error}=review||await readAccountingSalaryReview(normalizedYm);
@@ -6622,7 +6638,8 @@ async function findCompletedSalaryApprovalForMonth(ym, currentSummary, review) {
     const amountMatchedDocs = monthDocs.filter((doc) => Number(doc?.amount || 0) === expectedNet);
     const exactDoc = amountMatchedDocs.find((doc) => {
         const approvedSummary = getApprovalSalarySnapshotSummary(doc);
-        return !approvedSummary || isSameSalaryApprovalSummary(approvedSummary, currentSummary);
+        return (!approvedSummary || isSameSalaryApprovalSummary(approvedSummary, currentSummary))
+            && sameSalaryRecipients(doc.salary_ledger_snapshot, currentSummary?.rows);
     });
     if (!exactDoc) {
         return {
@@ -6690,7 +6707,7 @@ async function buildSalaryAccrualPlanForApproval(doc, writer, options = {}) {
     }, { pay: 0, ded: 0, net: 0, co: 0 });
 
     const approvalCheck = await findCompletedSalaryApprovalForMonth(salaryMonth, {
-        empCount: adjustedSalaries.length,
+        empCount: adjustedSalaries.length, rows: adjustedSalaries,
         pay: desired.pay,
         ded: desired.ded,
         net: desired.net
@@ -11604,7 +11621,7 @@ function confirmSync(type) {
             }, { pay: 0, ded: 0, net: 0, co: 0 });
 
             const previewApprovalCheck = await findCompletedSalaryApprovalForMonth(ym, {
-                empCount: previewAdjustedRows.length,
+                empCount: previewAdjustedRows.length, rows: previewAdjustedRows,
                 pay: previewDesired.pay,
                 ded: previewDesired.ded,
                 net: previewDesired.net
@@ -11669,7 +11686,7 @@ function confirmSync(type) {
             });
 
             const approvalCheck = await findCompletedSalaryApprovalForMonth(ym, {
-                empCount: adjustedSalaries.length,
+                empCount: adjustedSalaries.length, rows: adjustedSalaries,
                 pay: desired.pay,
                 ded: desired.ded,
                 net: desired.net
