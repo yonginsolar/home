@@ -238,7 +238,7 @@
 </script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v1.js?v=cf-ebfe7b23321e1cf4cd4542a41eceac50" integrity="sha384-WHFzCo45Vl8cRkT2XVuFG79JivNcDur8XB+w5bvzW5kxie6fOwekfq0UpQv9Qnsf" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v2.js?v=cf-7445d640c2667d04158ca0990568b509" integrity="sha384-b3ElBR/n7/79eQxViW2cw4RxXyU1ZHJZVoPxpuk0IEDdFwAkfFp/LrJKSPHPDvpI" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-3ba43e4f53f29124ffd33640edb76053" integrity="sha384-HqIlQiQExox55qWCm90rt9pkw+4yp22MlGeoTzUQVliwnJtPMne3HKlV0y4ptfOc" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
@@ -1111,7 +1111,7 @@
       <details class="border rounded bg-light p-3 mt-3">
       <summary class="fw-bold">자동처리 기준</summary>
       <div class="list-group list-group-flush small">
-        <div class="list-group-item">4대보험 통합납부: 승인된 급여를 전자결재 연동으로 반영할 때 잡힌 부채(예수금/미지급비용)를 상환합니다. 자동이체 감액을 켜면 고용보험 250원과 산재보험 250원을 4대보험회사분 비용에서 차감하며, 그 밖의 차액만 선급금/미지급금 정산대기로 누적합니다.</div>
+        <div class="list-group-item">4대보험 통합납부: 급여 발생전표에 잡힌 부채(예수금/미지급비용)를 상환합니다. 자동이체 감액을 켜면 고용보험 250원과 산재보험 250원을 4대보험회사분 비용에서 차감하며, 그 밖의 차액만 선급금/미지급금 정산대기로 누적합니다.</div>
         <div class="list-group-item">인적용역: 지급일과 소득 구분에 따라 원천세를 자동 분개합니다.</div>
           <div class="list-group-item">은행 이자수익: 통장 실입금액으로 세전 이자와 세액을 추정합니다. 명세서를 받으면 장부 찾아보기 → 수정 → 이자 정산에서 세액을 확인하세요.</div>
         <div class="list-group-item">대출상환: 입력 금액 중 이자를 분리해 이자비용/부채상환으로 나눕니다.</div>
@@ -2834,7 +2834,7 @@ async function getInsuranceLiabilitySummaryByMonths(targetMonths, read) {
     if (unaccountedMonths.length > 0) {
         return {
             data: null,
-            error: new Error(`${unaccountedMonths.join(', ')} 급여 지출결의를 완료한 뒤 전자결재 연동을 실행하세요.`)
+            error: new Error(`${unaccountedMonths.join(', ')} 급여 전원 확정과 발생전표를 확인하세요.`)
         };
     }
 
@@ -7472,7 +7472,8 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                     blockedDocs.push({
                         id: doc?.id,
                         label,
-                        reason: `귀속월 말 급여전표는 이번에 반영하며, 지급전표는 실제 지급일 ${paymentDate}부터 반영할 수 있습니다.`
+                        reason: (salaryAccrualPlan ? '귀속월 말 급여전표는 이번에 반영합니다. ' : '급여 발생전표는 이미 반영됐습니다. ')
+                            + `지급전표는 ${paymentDate}부터 실제 지급을 확인한 뒤 반영하세요.`
                     });
                     totalAmount += amount;
                     continue;
@@ -9758,7 +9759,7 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
         syncBankInterestAmounts();
     }
     else if (specialCode === "salary" || specialCode === "retirement_pension") { // 급여, 퇴직연금
-        area.innerHTML += `<div class="special-box alert alert-success p-2 mb-2"><small class="fw-bold">ℹ️ 인건비 처리</small><br>급여는 지출결의를 완료한 뒤 전자결재 연동으로 반영하세요.</div>`;
+        area.innerHTML += `<div class="special-box alert alert-success p-2 mb-2"><small class="fw-bold">ℹ️ 인건비 처리</small><br>급여는 전원 확정 시 귀속월 말일에 반영됩니다. 지출결의 승인 후 전자결재 연동에서 실제 지급을 확인하세요.</div>`;
         vatCheck.checked = false; vatCheck.disabled = true; cardDiv.style.display = "none";
     }
     else if (specialCode === "insurance") { // 4대보험 납부 (부채 상환 및 차액 정산)
@@ -9771,7 +9772,7 @@ function updateDynamicUI(accName, accType, specialCode, isTaxFree, specialRaw) {
         area.innerHTML += `
             <div class="special-box alert alert-primary p-2 mb-2">
                 <small class="fw-bold">ℹ️ 4대보험 통합 납부</small>
-                <div class="x-small text-muted mb-2">지난달 급여 지출결의를 반영할 때 잡힌 부채를 상환합니다.</div>
+                <div class="x-small text-muted mb-2">해당 월 급여 발생전표에 잡힌 부채를 상환합니다.</div>
 
                 <div class="row g-2 mb-2 align-items-end">
                     <label class="col-12 col-sm">귀속 시작월

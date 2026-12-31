@@ -3947,11 +3947,11 @@ const employeeFeatureAssets = (() => {
         SalarySlipPrintV3:'salary_slip_print_v3.js',
         ExpoEmployeeCertificate:'expo_employee_certificate.js?v=20261022-1',
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
-        PayrollDurunuriModule:'payroll_durunuri_ledger_v1.js?v=cf-ebfe7b23321e1cf4cd4542a41eceac50',
+        PayrollDurunuriModule:'payroll_durunuri_ledger_v2.js?v=cf-7445d640c2667d04158ca0990568b509',
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
         CoopLeaveCalendar:'/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d',
         ContractPayroll:'contract_payroll_v3.js',
-        PayrollImportGuard:'payroll_import_guard_v2.js',
+        PayrollImportGuard:'payroll_import_guard_v3.js?v=cf-8cd5012ed127669192113c61e0643c1a',
         ErpWorkflowAssets:'workflow_assets_print_v1.js',
         HrInsuranceStatus:'hr_insurance_status.js?v=1.0.1',
         CoopCompanySealUpload:'/shared/company_seal_upload.js?v=20261009-17',
@@ -3993,11 +3993,11 @@ const employeeFeatureAssets = (() => {
                 CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg',
-                PayrollDurunuriModule:'sha384-WHFzCo45Vl8cRkT2XVuFG79JivNcDur8XB+w5bvzW5kxie6fOwekfq0UpQv9Qnsf',
+                PayrollDurunuriModule:'sha384-b3ElBR/n7/79eQxViW2cw4RxXyU1ZHJZVoPxpuk0IEDdFwAkfFp/LrJKSPHPDvpI',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
-                PayrollImportGuard:'sha384-NeMI3/YBf0MhMQzReY6qSLRrFQRerOuim12y6V6PvCpFACyg8cea2hpOJUfwXWc8',
+                PayrollImportGuard:'sha384-ykgX5vYlwruR4bAZ4g02IRXnNyXhqDkzRUa4tPtcwdVCPYtUTOf7rdt/eFFbkxew',
                 ErpWorkflowAssets:'sha384-Y1ouImMNdgejf/IoEufA9cl7zESy2MnClk81r+cNhtZG4JnjQq3QW7DEgdM5BI6U',
                 CoopCompanySealUpload:'sha384-3/E/tRdpidaFjxEd0SRgmXkTpWV9ogIl+rZrhWlkDP3gzZsNhykcXCsSBXUq2Icl',
                 CoopPhotoInput:'sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1',
@@ -9049,6 +9049,17 @@ async function readEmployeeMonthTeam(month,readContext,edit=null){
             detail.append(row);
         }
         if(edit)detail.open=true;
+        if (t.accrual==='unpaid'||t.accrual==='paid') {
+            const state=document.createElement('span');
+            state.className='small text-body-secondary';
+            state.textContent=t.accrual==='paid'?'지급 완료':'회계 반영 · 미지급';
+            headline.append(state);
+        }
+        // Only accept a roster-only accounting flag change, never mask a concurrent salary edit.
+        const marker=edit && t.marker_changes?.[stamp.emp], ctx=currentPayrollContractContext;
+        if(marker && ctx?.empId===String(stamp.emp) && ctx.month===month && ctx.savedRow?.row_key===marker.prior) {
+            Object.assign(ctx.savedRow,{row_key:marker.row_key,is_accounted:marker.is_accounted,accrual_open:t.accrual==='unpaid'});
+        }
         box.replaceChildren(headline,detail);
         if(!t.can_submit)return;
         if(t.approval||(!t.missing&&t.confirmed)){
@@ -9238,7 +9249,7 @@ async function loadSalaryData({readContext} = {}) {
         badge.className = "badge bg-primary"; // 색상 변경
 
         // 버튼 상태 변경
-        btnDelete.classList.toggle("d-none", !!saved.is_accounted);
+        btnDelete.classList.toggle("d-none", !!saved.is_accounted && saved.accrual_open !== true);
         btnSave.innerText = "💾 수정사항 저장"; // 문구 변경
         btnSave.classList.remove("btn-success");
         btnSave.classList.add("btn-warning"); // 색상 변경 (수정 느낌)
@@ -9334,7 +9345,7 @@ async function deleteSalary() {
     if (!canUseEmployeeSalaryMonth(month) || isEmployeeDetailSaving()) return;
     if (employeePayrollWriteIsPending()) return checkEmployeePayrollWriteResult();
     const selectedEmpId=currentEmpId, revision=employeeDetailRevision, owner=getHrSettingsOwner(), context=currentPayrollContractContext;
-    if (!context?.savedRow || context.savedRow.is_accounted || salarySaveInFlight) return showAlert('회계 반영된 급여는 삭제할 수 없습니다.');
+    if (!context?.savedRow || (context.savedRow.is_accounted && context.savedRow.accrual_open !== true) || salarySaveInFlight) return showAlert('회계 반영된 급여는 삭제할 수 없습니다.');
 
     // 안전장치: 모달로 확인
     showConfirm(
@@ -9895,7 +9906,7 @@ function saveSalary() {
         paintEmployeeDurunuriResult();
         return checkEmployeeDurunuriResult();
     }
-    if (recalculate && context.savedRow?.is_accounted) return showAlert('회계 반영된 급여의 금액은 이 화면에서 변경할 수 없습니다.');
+    if (recalculate && context.savedRow?.is_accounted && context.savedRow.accrual_open !== true) return showAlert('회계 반영된 급여의 금액은 이 화면에서 변경할 수 없습니다.');
     let payment;
     try { payment = recalculate ? salaryPaymentInputs() : context.savedRow; } catch(error) { return showAlert(error.message); }
     const selectedEmpId=currentEmpId, detailRevision=employeeDetailRevision, confirmedDraft=snapshotEmployeeDetailTabDraft('tabSalary');
@@ -9937,7 +9948,7 @@ async function persistSalary() {
     if (!contractContext.saved && contractContext.defaults.linked && ['workDays','workHours','payTotalFixed'].some(id=>document.getElementById(id).value==='')) return showAlert('지급액과 근로일수·근로시간을 입력해 주세요.');
 
     const recalculate = !contractContext.saved || contractContext.moneyInput !== salaryMoneyInputSignature();
-    if (recalculate && contractContext.savedRow?.is_accounted) return showAlert('회계 반영된 급여의 금액은 변경할 수 없습니다.');
+    if (recalculate && contractContext.savedRow?.is_accounted && contractContext.savedRow.accrual_open !== true) return showAlert('회계 반영된 급여의 금액은 변경할 수 없습니다.');
     const workDescription = String(document.getElementById('workDescription').value || '').trim();
     const workDays = Number(document.getElementById('workDays').value);
     const workHours = Number(document.getElementById('workHours').value);
