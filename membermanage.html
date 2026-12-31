@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.365
+Version: v1.0.366
+Change: 2026-12-31 - 본인 환급계좌 저장 후 감자·탈퇴 신청 복귀.
 Change: 2026-12-30 - 자유게시판 소개 동의·철회 및 확인창 초점, 긴 글과 비교 기호 표시 복구.
 Change: 2026-12-30 - 로그인 방법 관리 재진입 후 인증코드 받기 버튼 복원 및 해제 확인 시 이전 입력란 정리.
 Change: 2026-12-30 - 문서함 한글 제목 검색 시 조합형·분해형 일치, 일부 조회 실패와 빈 결과 구분.
@@ -71,7 +72,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.365 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.366 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -2218,7 +2219,7 @@ NO. <span id="infoMemberId">-</span>
 <div class="alert alert-warning small py-2" id="capitalReductionHint"></div>
 <div class="alert alert-warning small" id="reductionRefundAccountNotice" hidden>
 <div>환급받을 계좌를 내 정보에서 등록해 주세요.</div>
-<button type="button" class="btn btn-sm btn-outline-dark mt-2" onclick="goToRefundAccountSetup()">내 정보에서 계좌 입력</button>
+<button type="button" class="btn btn-sm btn-outline-dark mt-2" onclick="goToRefundAccountSetup('reduction')">내 정보에서 계좌 입력</button>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="redAmount">감자 금액</label>
@@ -2241,7 +2242,7 @@ NO. <span id="infoMemberId">-</span>
 <div class="alert alert-warning small" id="withdrawRefundAccountNotice" hidden>
 <div class="fw-bold mb-1"><i class="bi bi-bank me-1"></i>환급 계좌 확인</div>
 <div id="withdrawRefundAccountMessage"></div>
-<button type="button" class="btn btn-sm btn-outline-dark mt-2 hidden" id="withdrawRefundAccountButton" onclick="goToRefundAccountSetup()">내 정보에서 계좌 입력</button>
+<button type="button" class="btn btn-sm btn-outline-dark mt-2 hidden" id="withdrawRefundAccountButton" onclick="goToRefundAccountSetup('withdraw')">내 정보에서 계좌 입력</button>
 </div>
 <div class="mb-3">
 <label class="form-label small" for="wdReason">탈퇴 사유</label>
@@ -2890,9 +2891,10 @@ function initializeMemberPurposeLayout() {
 if (!window.MemberPortalLayout || window.MemberPortalPurposeController) return;
 window.MemberPortalPurposeController = MemberPortalLayout.create({
 getContext: () => getFamilyRegistrationOwner(),
-beforeChange: () => {
+beforeChange: (from) => {
 if (portalProfileSaving || portalApplicationWritePending || portalPartnerWritePending || window.PortalBoardEditor?.busy() || portalOfficialUi?.busy()
     || ['submitApplication','modifyApplication','cancelApplication','submitFamily','requestConnect','disconnectRelation','submitPost'].some(key => window.__memberAppLocks?.[key])) return false;
+if (from === 'profile' && portalProfileEditor) delete portalProfileEditor.refundReturn;
 ++portalDirectRevision;
 cancelPortalFamilyList();
 loadMemberCapitalRules.cancel?.();
@@ -11625,7 +11627,7 @@ controls.forEach(([node])=>{node.disabled=true;});
 const current=()=>portalProfileWriteAttempt===attempt&&isCurrentPortalProfileEditor(state);
 const showChecking=()=>showLoading(true,'이전 저장 결과 확인 중...');
 if(checkOnly)showChecking();else showLoading(true,'저장 중...');
-let refresh=false;
+let refresh=false,returnTo=null;
 try {
     let outcome;
     if (checkOnly || receipt.read().entry) {
@@ -11673,7 +11675,9 @@ try {
                 && values && Object.keys(values).every(key=>key==='phone'||key==='address');
             refresh=!contactOnly || !await refreshSavedPersonalContact(state,current);
             if(!current())return;
-            showModal('수정되었습니다.');
+            returnTo=refresh && state.refundReturn;
+            delete state.refundReturn;
+            if(!returnTo)showModal('수정되었습니다.');
         } else {
             // Rebase only the current editor's changed inputs onto a fresh read.
             refresh=true;
@@ -11703,7 +11707,21 @@ try {
     finishPortalProfileWrite(attempt);
     if(ownsEditor){retainPortalProfileEdit();syncPortalProfileWriteButton(state);}
 }
-if (refresh && isCurrentPortalProfileEditor(state)) void reloadDashboard().catch(()=>CoopSafeLog.warn('정보 저장 후 화면을 갱신하지 못했습니다.'));
+if (refresh && isCurrentPortalProfileEditor(state)) {
+    const expected=portalProfileLoadRevision+1;
+    try { await reloadDashboard(); } catch (_) { CoopSafeLog.warn('정보 저장 후 화면을 갱신하지 못했습니다.');return; }
+    const nav=window.MemberPortalPurposeController;
+    if (!returnTo || expected!==portalProfileLoadRevision || !isCurrentPortalProfileEditor(portalProfileEditor)
+        || state.key!==portalProfileEditor.key || !currentPortalApplicationState()
+        || (nav && nav.getSelected()!=='profile'))return;
+    if (!hasRefundAccountLocally() || (nav && !nav.selectFund(returnTo,{invoke:false}))) {
+        showModal('수정되었습니다.');return;
+    }
+    if(nav){if(!nav.show('funds',{reason:'refund-return'}))return;}
+    else await toggleTab(returnTo);
+    if (state.key===portalProfileEditor?.key && expected===portalProfileLoadRevision)
+        nav?.getFundButton(returnTo)?.focus({preventScroll:false});
+}
 }
 
 async function saveProfile() {
@@ -12076,10 +12094,12 @@ if (setupButton) setupButton.classList.toggle('hidden', ready || !own);
 if (submitButton) submitButton.disabled = !ready || !own;
 }
 
-function goToRefundAccountSetup() {
+function goToRefundAccountSetup(type) {
+if (!['reduction','withdraw'].includes(type) || !currentPortalApplicationState() || !isCurrentPortalProfileEditor(portalProfileEditor)) return;
 if (window.MemberPortalPurposeController && !window.MemberPortalPurposeController.show('profile', {reason:'refund-account'})) return;
 toggleEditMode(true);
-const bankInput = document.getElementById('editBankName');
+if (portalProfileEditor?.editing) portalProfileEditor.refundReturn=type;
+const bankInput = document.getElementById('editBankName-choice') || document.getElementById('editBankName');
 if (bankInput && !bankInput.disabled) {
 bankInput.focus({ preventScroll: true });
 bankInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -12637,6 +12657,7 @@ if (isEdit) {
 } else {
     ++portalProfileValidationRevision;
     invalidatePortalAddressSearch();
+    delete state.refundReturn;
     applyPortalProfileSnapshot(state.baseline);
     portalProfileDrafts.delete(state.key);
     state.editing = false;

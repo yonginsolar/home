@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.239 | 자동저장 중 결재선·회람 대상자 편집 및 관련문서 연결 유지 -->
+<!-- Version: v1.2.240 | 직원 관리의 귀속월·급여 초안 연결과 확정자료 대조 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v13.js?v=cf-0061beb96ceb48335643b5a722d63519" integrity="sha384-FFsNxkPrjLIAB7kOeyf7V0QLptiW55THQ3WMlXG/LMJj0Fe8aMdXpoSr4wu6X6Nt" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.239 | approval.html');</script>
+  <script>console.log('[Version] v1.2.240 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -48,7 +48,7 @@
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
   <script src="service_contract_files.js?v=cf-9c0d678c05f13fce37ec744678ce136d" integrity="sha384-HMJhwPwb+mQJFaqihv4uO+gKh3RveuIWBvggeXnhMrJGVn7N8te3UzmQPnofgSMS" crossorigin="anonymous"></script>
   <script src="approval_service_contract.js?v=cf-13b780b6f13f497c302219367eeafb15" integrity="sha384-4wTxyR/UD3OYC4soaMAcIeClrV4xCKWLTlcTtMSxNhA6lHSz0rHT76L+jn33IwI9" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v1.js?v=cf-d8aa8fb003d0fcc08d5d30595ca52fef" integrity="sha384-OOzawxjTgiJIPWi+tWtBJWkGiip7t76A+V2tpEaxQyvuGkFgXSZBa3TObsMSekNV" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v1.js?v=cf-ebfe7b23321e1cf4cd4542a41eceac50" integrity="sha384-WHFzCo45Vl8cRkT2XVuFG79JivNcDur8XB+w5bvzW5kxie6fOwekfq0UpQv9Qnsf" crossorigin="anonymous"></script>
   <script src="salary_ledger_module.js?v=1.0.12"></script>
   <script id="approvalLeaveTimeScript" src="leave_time.js?v=20261106-4" integrity="sha384-I7hbKfX/6AzsCm540kZqWNVOx5lCRP8h6tgZ8trgLTjIhbzVatYXJCrzOqrT6pQS" crossorigin="anonymous"></script>
   <script id="approvalAnnualRuntimeScript" src="approval_annual_leave.js?v=cf-75f7560beb997b316aecd18467eb2d62" integrity="sha384-GarqMhEgE8EcdxCifzF9vhsqcvA3glI1mjjXa+M2UxMGqmVM/bmmbA45mGxqI+r5" crossorigin="anonymous"></script>
@@ -4690,7 +4690,7 @@ function isApprovalDraftLoadCurrent(intent) {
         && before.attachmentOrder===now.attachmentOrder
         && before.files.length===now.files.length && before.files.every((file,i)=>file===now.files[i]);
 }
-async function loadApprovalDraftFromServer(draftId) {
+async function loadApprovalDraftFromServer(draftId, salaryEntryMonth='') {
     const safeDraftId = Number(draftId);
     if (!Number.isInteger(safeDraftId) || safeDraftId <= 0) return;
     const scope=approvalDraftScope();
@@ -4726,7 +4726,12 @@ async function loadApprovalDraftFromServer(draftId) {
     const currentChanged=!sameDraft || !approvalDraftSavedState || approvalDraftSavedState!==getApprovalDraftStatusState()
         || Array.from(document.getElementById('attachFile')?.files||[]).length>0 || hasParkedApprovalProxyDrafts()
         || (window.CoopInsuranceNotice && approvalInsuranceNoticeReader?.hasCurrentDraft());
-    if (currentChanged && isApprovalComposerDirty()) {
+    // The empty expense template has default dates and payment settings. A direct
+    // payroll shortcut may skip the replacement prompt only while it is still pristine.
+    const emptyPayrollEntry=salaryEntryMonth && !hasMeaningfulApprovalDraftContentForReplacement()
+        && !currentApprovalDraftId && !approvalDraftAttachmentRefs.length && !finalApprovers.length && !finalRefs.length
+        && !document.getElementById('attachFile')?.files?.length;
+    if (!emptyPayrollEntry && currentChanged && isApprovalComposerDirty()) {
         if (wasDraftModalOpen) {
             intent.detaching=true;
             closeApprovalDraftModal();
@@ -4756,6 +4761,9 @@ async function loadApprovalDraftFromServer(draftId) {
         if(!matchesMeetingApprovalDraft(draftRow))return showAlert('현재 회의의 공문 초안만 불러올 수 있어요.');
     }
     const storedForm=draftRow.form_payload||{};
+    if(salaryEntryMonth && (draftRow.doc_type!=='지출결의'||storedForm.fields?.expense_sub_type!=='급여'
+        ||storedForm.fields?.payroll_month!==salaryEntryMonth||!canUseSalaryExpense()))
+        return showAlert('해당 월의 급여 초안을 다시 확인하세요.');
     const insuranceDraft=(storedForm.category||draftRow.doc_type)==='지출결의'
         &&String(storedForm.fields?.expense_sub_type||'').trim()==='4대보험';
     if(insuranceDraft){
@@ -10382,6 +10390,7 @@ function buildApprovalSalaryLedgerSnapshot(payrollMonth) {
     return {
         kind: 'salary_ledger',
         year_month: normalizedYm,
+        team_version:salaryExpenseState.teamVersion,
         module_version: String(window.SalaryLedgerModule.VERSION || '').trim(),
         saved_at: new Date().toISOString(),
         state: ledgerState,
@@ -11387,16 +11396,13 @@ async function fetchSalaryLedgerRowsByMonth(ym, signal) {
         return { rows: [], error: new Error('두루누리 자동 연동 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도하세요.') };
     }
     const [{data,error},supportMap] = await Promise.all([
-        window.ERPReadDeadline.query(_supabase
-        .from('hr_salary')
-        .select('year_month, emp_id, emp_name, work_description, work_days, work_hours, pay_basic, pay_meal, pay_car, pay_child, pay_position, pay_service, pay_overtime, pay_bonus, pay_total, ded_pension, ded_health, ded_care, ded_employ, ded_income, ded_local, ded_advance, ded_capital, ded_total, net_pay, payroll_tax_adjustment_income, payroll_tax_adjustment_local, payroll_tax_adjustment_note')
-        .eq('coop_id',coopId)
-        .eq('year_month', ym)
-        .order('emp_name'),signal),
+        window.ERPReadDeadline.query(_supabase.rpc('erp_month_payroll_team',{p_coop:coopId,p_month:ym}),signal),
         module.readSalarySupportMap(_supabase,ym,{coopId,signal})
     ]);
-    if (error) return { rows: [], error };
-    const rows = (Array.isArray(data) ? data : []).map(row => ({
+    if(error)return {rows:[],error};
+    if(!data?.can_submit||data.month!==ym||!Array.isArray(data.ledger))return {rows:[],error:Error('급여 대상 확인이 필요합니다.')};
+    if(data.missing)return {rows:[],error:Error('미확정 '+data.missing+'명 · 직원 관리에서 급여 대상을 확인하세요.')};
+    const rows = data.ledger.map(row => ({
         year_month: row.year_month || ym,
         emp_id: row.emp_id || '',
         emp_name: row.emp_name || '',
@@ -11426,7 +11432,7 @@ async function fetchSalaryLedgerRowsByMonth(ym, signal) {
         ded_total: Math.round(Number(row.ded_total || 0)),
         net_pay: Math.round(Number(row.net_pay || 0))
     }));
-    return { rows:module.adjustSalaryRows(rows,supportMap),error:null };
+    return { teamVersion:data.version,rows:module.adjustSalaryRows(rows,supportMap),error:null };
 }
 
 function escapeHtml(value) {
@@ -13606,6 +13612,7 @@ window.onload = async function() {
 
     const payrollMonthInput = document.getElementById("payrollMonth");
     if (payrollMonthInput) payrollMonthInput.value = formatApprovalKstMonth();
+    if(initialTab==='draft'&&!openingBoard&&!userChangedTabDuringBoot)void openEmployeeMonthApproval();
 
     const physicalRejectEl = document.getElementById('physicalRejectModal');
     if (physicalRejectEl) {
@@ -14881,6 +14888,25 @@ function syncApprovalExpenseSubTypeOptions() {
     syncApprovalInstructorWorkUi();
 } // End of syncApprovalExpenseSubTypeOptions
 
+async function openEmployeeMonthApproval(){
+    const params=new URLSearchParams(location.search),month=params.get('salary_ym'),existing=params.get('salary_draft');
+    if(!/^20\d\d-(0[1-9]|1[012])$/.test(month||'')||params.get('doc_type')!=='지출결의'||!canPerform('approval.submit'))return;
+    const owner=approvalExpenseReadOwner(),rev=approvalEntryTabRevision,input=approvalComposerInputRevision;
+    if(!await prepareApprovalDraftEntry()||owner!==approvalExpenseReadOwner()||rev!==approvalEntryTabRevision
+        ||activeApprovalTab!=='draft'||window.frameElement?.hidden||!canUseSalaryExpense())return;
+    if(input!==approvalComposerInputRevision||currentApprovalDraftId||hasMeaningfulApprovalDraftContentForReplacement())
+        return showAlert('작성 중인 결재를 먼저 확인해 주세요.');
+    if(existing&&/^[1-9][0-9]*$/.test(existing))return loadApprovalDraftFromServer(existing,month);
+    const category=document.getElementById('appCategory'),subtype=document.getElementById('expenseSubType');
+    if(!Array.from(category.options).some(o=>o.value==='지출결의'&&!o.disabled))return;
+    category.value='지출결의';handleCategoryChange();
+    if(!Array.from(subtype.options).some(o=>o.value==='급여'&&!o.disabled))return;
+    document.getElementById('payrollMonth').value=month;
+    subtype.value='급여';handleExpenseSubTypeChange();approvalPhase2?.reveal();
+    syncApprovalSubmitControls();
+    scheduleApprovalComposerLookup('급여');
+}
+
 function canUseSalaryExpense() {
     return canUseApprovalExpenseSubType('급여');
 } // End of canUseSalaryExpense
@@ -15626,7 +15652,7 @@ async function loadSalaryLedgerForExpense(options={}) {
     const netTotal = Math.round(sumBy('net_pay'));
     const empCount = normalizedRows.length;
 
-    salaryExpenseState = { loaded: true, yearMonth: ym, empCount, payTotal, dedTotal, netTotal, rows: normalizedRows };
+    salaryExpenseState = { loaded: true, yearMonth: ym, teamVersion:result.teamVersion, empCount, payTotal, dedTotal, netTotal, rows: normalizedRows };
     document.getElementById("appAmount").value = netTotal;
     if(options.automatic)rememberApprovalLookupAutomaticAmount();
     updateJeongyeolUi();

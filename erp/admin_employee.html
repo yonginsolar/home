@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.241
+Version: v1.0.242
+Change: 2026-12-31 - 귀속월별 급여 확정 인원·합계와 결재 연결.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
 Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에서 활성 부서 누락 방지.
@@ -549,6 +550,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
     <button type="button" class="btn btn-sm btn-outline-dark" id="btnPrintEmployeeSalary" onclick="printSalaryAdmin()" disabled>🖨️ 명세서 인쇄</button>
   </div>
   <p id="salaryMonthStatus" class="small text-muted mb-3" role="status" aria-live="polite" hidden></p>
+  <section id="employeeMonthTeam" class="border rounded p-2 mb-3 small" aria-live="polite" hidden></section>
   <div id="employeePayrollWriteResult" class="border rounded p-2 mb-3" hidden>
     <p class="mb-2" role="status" aria-live="polite"></p>
     <button type="button" class="btn btn-outline-primary btn-sm" onclick="checkEmployeePayrollWriteResult()">급여 저장 결과 확인</button>
@@ -1388,6 +1390,12 @@ function syncEmployeeSalaryMonthUi(state = employeeSalaryTabEntry()?.viewState |
     button.setAttribute('aria-disabled',String(!owned || busy || state === 'loading' && matches));
     button.setAttribute('aria-busy',String(state === 'loading'));
     fields.hidden = !owned || state !== 'ready';
+    const teamBox=document.getElementById('employeeMonthTeam');
+    if(teamBox){
+        teamBox.hidden=!owned||!matches||state!=='ready'||monthTeamRead?.emp!==currentEmpId
+            ||monthTeamRead?.month!==pendingMonth||!monthTeamRead?.context?.isCurrent();
+        if(!owned||state==='error'||state==='loading')teamBox.replaceChildren();
+    }
     fields.disabled = busy || !canUseEmployeeSalaryMonth();
     print.disabled = fields.disabled || !currentSalaryDataForPrint;
     const message = !owned ? '급여를 조회할 권한을 확인하지 못했습니다.'
@@ -3937,7 +3945,7 @@ const employeeFeatureAssets = (() => {
         SalarySlipPrintV3:'salary_slip_print_v3.js',
         ExpoEmployeeCertificate:'expo_employee_certificate.js?v=20261022-1',
         PayrollTaxTable:'payroll_tax_table.js?v=20260508-1',
-        PayrollDurunuriModule:'payroll_durunuri_ledger_v1.js?v=cf-d8aa8fb003d0fcc08d5d30595ca52fef',
+        PayrollDurunuriModule:'payroll_durunuri_ledger_v1.js?v=cf-ebfe7b23321e1cf4cd4542a41eceac50',
         SalaryLedgerModule:'salary_ledger_module.js?v=1.0.12',
         CoopLeaveCalendar:'/shared/leave_calendar_projection.js?v=cf-04944d5e037b33c7d1f13824dfdaf58d',
         ContractPayroll:'contract_payroll_v3.js',
@@ -3983,7 +3991,7 @@ const employeeFeatureAssets = (() => {
                 CoopLeaveCalendar:'sha384-NkhT0BiMkz3P2umPk8BSAC4As5MVNq18lfyRokciuX9MST/LCq/VZbFn4GE2QxIM',
                 EmployeeRetirement:'sha384-+XBvP3PUHQ2emR00hj9j68R9kr+CjBcSwAdSJI4AfYR+0m4S53ZBMXZ4OnxMMOFR',
                 EmployeeCertificatePrint:'sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg',
-                PayrollDurunuriModule:'sha384-OOzawxjTgiJIPWi+tWtBJWkGiip7t76A+V2tpEaxQyvuGkFgXSZBa3TObsMSekNV',
+                PayrollDurunuriModule:'sha384-WHFzCo45Vl8cRkT2XVuFG79JivNcDur8XB+w5bvzW5kxie6fOwekfq0UpQv9Qnsf',
                 SalarySlipPrintV3:'sha384-IrHGblj0G8XFic34nfNTwDX2vdnMQ0+RZ8esqfsLychqxQHVmbymskF7twCHd9vj',
                 PrintService:'sha384-Q3QwPRZuXNWcpC9pI9m9M8wtttmZflnEFUK/Ghzr6wNMxvK1eooRmMT1TuZm+9sZ',
                 ContractPayroll:'sha384-tR2DoWUs7ixdiPN4nkroGV20qgAGeYYTDr5WHWaYEnOie0mQhUzv1RcbU6Ks62s2',
@@ -8966,6 +8974,78 @@ function syncSalaryTaxPreview() {
 } // End of syncSalaryTaxPreview
 
 // [수정] 급여 데이터 로드 (삭제 버튼 제어 로직 추가)
+// Monthly progress is scoped to the selected salary read. No employee information in URLs.
+let monthTeamRead=null;
+async function readEmployeeMonthTeam(month,readContext,edit=null){
+    const box=document.getElementById('employeeMonthTeam'),coop=getAdminEmployeeScopedCoopId();
+    const stamp={context:readContext,month,emp:currentEmpId,owner:getHrSettingsOwner()};
+    monthTeamRead=stamp;
+    const current=()=>monthTeamRead===stamp&&isHrSettingsContextCurrent(stamp.owner)&&readContext?.isCurrent()
+        &&stamp.emp===currentEmpId&&employeeSalarySelectedMonth===month;
+    if(isHrWorkforceLiteProfile()||window.ExpoRuntimeBridge||!permissionSet.has('hr.admin')){
+        box.replaceChildren();box.hidden=true;return;
+    }
+    box.hidden=employeeSalaryInputMonth()!==month;
+    if(!edit)box.textContent='급여 대상 확인 중…';
+    const action=(text,run)=>{
+        const button=document.createElement('button');button.className='btn btn-outline-secondary btn-sm';button.type='button';
+        button.textContent=text;button.onclick=()=>{if(current()&&canUseEmployeeSalaryMonth(month))run(button);};return button;
+    };
+    try {
+        const request=_supabase.rpc(edit?'erp_set_month_payroll_target':'erp_month_payroll_team',
+            {p_coop:coop,p_month:month,...edit});
+        if(edit)for(const b of box.querySelectorAll('button'))b.disabled=true;
+        const {data:t,error}=await window.ERPReadDeadline.query(edit&&typeof request.retry==='function'?request.retry(false):request,readContext.signal);
+        if(!current())return;
+        if(error||!Array.isArray(t?.members)||t.month!==month)throw Error();
+        const headline=document.createElement('div');headline.className='d-flex gap-2 align-items-center flex-wrap';
+        const count=document.createElement('strong');
+        count.textContent='급여 확정 '+t.confirmed+'/'+(t.confirmed+t.missing)+'명';
+        headline.append(count);
+        const detail=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent=t.missing?'미확정 '+t.missing+'명 · 지급 대상':'지급 대상';
+        detail.append(summary);
+        for(const person of t.members){
+            const row=document.createElement('div');row.className='d-flex flex-wrap align-items-center gap-2 py-1';
+            row.append(document.createTextNode(person.name+' · '+(person.confirmed?'확정':person.included?'미확정':'제외')));
+            if(!person.confirmed&&!t.approval)row.append(action(person.included?'제외':'포함',()=>{
+                void readEmployeeMonthTeam(month,readContext,{p_emp:person.id,p_include:!person.included,p_version:t.version});
+            }));
+            detail.append(row);
+        }
+        if(edit)detail.open=true;
+        box.replaceChildren(headline,detail);
+        if(!t.can_submit)return;
+        if(t.approval||(!t.missing&&t.confirmed)){
+            const cta=action(t.approval?'급여 결재 보기':t.draft?'급여 초안 이어쓰기':'급여 지출결의 작성',()=>{
+                if(hasUnsavedEmployeeDetailTab('tabSalary'))return showAlert('작성한 급여를 먼저 저장해 주세요.');
+                const params=t.approval?{doc:t.approval}:{doc_type:'지출결의',salary_ym:month,...(t.draft?{salary_draft:t.draft}:{})};
+                window.open('/erp/approval?'+new URLSearchParams(params),'_blank','noopener');
+            });
+            cta.className='btn btn-primary btn-sm';cta.disabled=!t.approval;headline.append(cta);
+        }
+        if(t.confirmed&&!t.missing){
+            const savedSupport=await readContext.salarySupport;
+            if(!current())return;
+            if(!readContext.teamSupport){
+                readContext.teamSupport=window.ERPReadDeadline.run(signal=>
+                    getDurunuriModuleAdmin().readSalarySupportMap(_supabase,month,{coopId:coop,signal,savedSupport}),
+                    {signal:readContext.signal}).catch(error=>{readContext.teamSupport=null;throw error;});
+            }
+            const support=await readContext.teamSupport;
+            if(!current())return;
+            const adjusted=getDurunuriModuleAdmin().adjustSalaryRows(t.ledger,support);
+            const amount=adjusted.reduce((a,r)=>a+Number(r.net_pay),0);
+            count.textContent+=' · 실지급 합계 '+amount.toLocaleString('ko-KR')+'원';
+            const ready=headline.querySelector('button');if(ready)ready.disabled=false;
+        }
+    } catch {
+        if(!current())return;
+        box.replaceChildren(document.createTextNode(edit?'대상 변경 결과를 확인해 주세요. ':'급여 대상을 확인하지 못했습니다. '),
+            action('다시 확인',()=>readEmployeeMonthTeam(month,readContext)));
+    }
+}
+
 async function loadSalaryData({readContext} = {}) {
     if (readContext && !readContext.isCurrent()) return false;
     const empId = currentEmpId, revision = employeeDetailRevision, salaryRevision = ++employeeSalaryLoadRevision;
@@ -9041,11 +9121,17 @@ async function loadSalaryData({readContext} = {}) {
         })();
         const supportModule=getDurunuriModuleAdmin();
         if (!supportModule && !isHrWorkforceLiteProfile()) throw Error('SUPPORT_MODULE_UNAVAILABLE');
+        const salarySupport=supportModule?supportModule.getSupportMap(_supabase,month,
+            {coopId:getAdminEmployeeScopedCoopId(),signal:readContext?.signal}):null;
+        if(readContext&&salarySupport){
+            readContext.salarySupport=salarySupport;
+            void readEmployeeMonthTeam(month,readContext);
+        }
         const [basis,workMeta,prior,support]=await Promise.all([
             basisRead,
             saved?null:buildAdminEmployeeSalaryWorkMetaDefaults(month,readContext).then(data=>({data}),error=>({error})),
             saved?[]:getAdminEmployeePayrollRows(empId,addAdminEmployeeSalaryMonths(month,-119),addAdminEmployeeSalaryMonths(month,-1),readContext),
-            supportModule?supportModule.getSupportMap(_supabase,month,{coopId:getAdminEmployeeScopedCoopId(),signal:readContext?.signal}):null
+            salarySupport
         ]);
         if(!isCurrent()||!draftUntouched())return false;
         contractBasis=basis;

@@ -1,4 +1,4 @@
-/* v1.3.5 — suggest the approved debit date only after insurance withdrawal is confirmed. */
+/* v1.3.6 — optional expense classification at payment confirmation. */
 (function () {
     'use strict';
     let active = null, activeExpenseClose = null, salaryActive = null, editing = false, draftOwner = '';
@@ -75,6 +75,68 @@
         return { root, form, body, error, cancel, submit, modal };
     }
     const closeExpense = () => activeExpenseClose?.();
+    // Optional in-place classification. Nothing is persisted until the reviewed posting.
+    function classify(section,check,doc,draft,options,index){
+        if(!options.accounts)return null;
+        const master=options.accounts();
+        const items=doc.expense_snapshot?.items;
+        const fixed=Array.isArray(items)?items.filter(x=>x.account_id&&x.account&&x.account!=='미분류비용'): [];
+        if(fixed.length&&fixed.length===items.length)return null;
+        const fixedSum=fixed.reduce((n,x)=>n+Number(x.amount),0);
+        const total=()=>Number(draft.execution?.different?ERPNumberInput.raw(draft.execution.amount):doc.amount)-fixedSum;
+        const wrap=el('div','mt-2'),list=el('datalist'),body=el('div'),bar=el('div','d-flex gap-2 flex-wrap');
+        list.id='importAccounts'+index;
+        const btn=(s,action)=>{const b=el('button','btn btn-sm btn-outline-secondary',s);b.type='button';b.onclick=action;return b;};
+        const choices=new Map();
+        for(const row of master)choices.set(row.Item+' · '+row.Type,row);
+        const match=q=>choices.get(q)||([...choices.values()].filter(x=>x.Item===q).length===1&&master.find(x=>x.Item===q));
+        let rows=[];
+        function add(){
+            if(!rows.length)list.replaceChildren(...Array.from(choices.keys(),k=>new Option(k,k)));
+            const row=el('div','mt-2'),line=el('div','d-flex flex-wrap align-items-center gap-2');
+            const account=el('input','form-control form-control-sm'),amount=el('input','form-control form-control-sm');
+            account.setAttribute('list',list.id);account.placeholder='계정과목 검색';account.setAttribute('aria-label','계정과목 검색');
+            account.autocomplete='off';account.style.flex='1 1 10rem';
+            amount.type='text';amount.inputMode='numeric';amount.placeholder='분할 금액';amount.setAttribute('aria-label','분할 금액');
+            amount.dataset.numberGroup='won';amount.style.flex='1 1 7rem';
+            const vat=el('input','form-check-input'),label=el('label','small');
+            vat.type='checkbox';label.append(vat,' 부가세 포함');label.hidden=true;
+            account.oninput=()=>{const m=match(account.value.trim());label.hidden=!m||m.Type!=='비용'||options.taxFree(m.tax_free);if(label.hidden)vat.checked=false;};
+            const entry={row,account,amount,vat};
+            amount.oninput=()=>{
+                const other=rows.find(x=>x!==entry)?.amount;
+                if(rows.length!==2||!amount.validity.valid||!other.validity.valid)return;
+                const n=Number(ERPNumberInput.raw(amount.value)),rest=total()-n;
+                other.value=n>0&&rest>0?String(rest):'';
+                ERPNumberInput.refresh(other.parentNode);
+            };
+            rows.push(entry);
+            line.append(account,amount,label,btn('삭제',()=>{rows=rows.filter(x=>x!==entry);row.remove();paint();}));
+            row.append(line);body.append(row);paint();account.focus();
+        }
+        function paint(){
+            for(const r of rows){r.amount.hidden=rows.length===1;r.amount.disabled=rows.length===1||!check.checked;}
+            const split=btn(rows.length<2?'분할':'항목 추가',()=>{if(!rows.length)add();add();rows[0].account.focus();});
+            bar.replaceChildren(...(!rows.length?[btn('계정과목 선택',add)]:[]),split);
+            wrap.hidden=!check.checked;
+        }
+        wrap.append(bar,list,body);section.append(wrap);paint();check.addEventListener('change',paint);
+        return ()=>{
+            if(!rows.length)return;
+            const result=rows.map(({account,amount,vat})=>{
+                const m=match(account.value.trim());
+                if(!m){account.focus();throw Error('목록에서 계정과목을 선택하세요.');}
+                const n=rows.length===1?total():Number(ERPNumberInput.raw(amount.value));
+                if(rows.length>1&&!amount.reportValidity()||!Number.isSafeInteger(n)||n<=0){
+                    amount.focus();throw Error('분할 금액을 확인하세요.');
+                }
+                const tax_free=options.taxFree(m.tax_free);
+                return {account:m.Item,type:m.Type,amount:n,tax_free,use_vat:m.Type==='비용'&&!tax_free&&vat.checked};
+            });
+            if(result.reduce((n,r)=>n+r.amount,0)!==total())throw Error('분할 합계와 미분류 금액이 다릅니다.');
+            return result;
+        };
+    }
     function collect(candidates, today, options = {}) {
         candidates = candidates.filter(({doc}) => !window.CoopInsurancePayment.syncWaitReason(doc, today));
         if (!candidates.length) return Promise.resolve(new Map());
@@ -179,7 +241,8 @@
                     }
                 };
                 section.addEventListener('input',clearWarning);section.addEventListener('change',clearWarning);
-                ui.body.append(section); return { doc, check, date, prepaid, draft, managed };
+                const classification=managed?classify(section,check,doc,draft,options,index):null;
+                ui.body.append(section); return { doc, check, date, prepaid, draft, managed, classification };
             });
             let result = null, submitted = false;
             const paymentFor = ({ check, date, prepaid, draft, managed }) => ({
@@ -215,6 +278,7 @@
                         try {
                             if(control.managed) window.CoopExpenseExecution.assess(control.doc,payment.execution,cards);
                             else resolvePayment(control.doc, payment, cards);
+                            if(control.classification)payment.classification=control.classification();
                         } catch(error) { warn(error.message);return; }
                     }
                     values.set(String(control.doc.id), payment);
@@ -354,5 +418,5 @@
             ui.modal.show();
         } catch (error) { editing = false; if (ui) ui.root.remove(); window.showAlert('날짜 수정 확인', error.message); }
     }
-    window.CoopPaymentDates = { version: '1.3.5', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
+    window.CoopPaymentDates = { version: '1.3.6', validDate, eligible, canChooseMethod, resolve:resolvePayment, signature, validate, collect, closeExpense, collectSalary, validateSalaryPayment, edit };
 })();

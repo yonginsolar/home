@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.294 | 출자금·기부금 미연동 및 정정 대상 -->
+<!-- Version: v1.0.295 | 일반 지출 연동 시 계정과목 지정 및 분할 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.294 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.295 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-823a6aebabb5b2c066cb154eca335127" integrity="sha384-vjHN5g9rsOkmfhtCBNh53AUM5JHLqveSGGFCVUlih1HGFTLYvD6TmNi8KbHmGMI5" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-5d5cfdea75512e13eb7c34e02b503ae2" integrity="sha384-OVjk4rGwxTkodn/2M/Fa2lAyuTAw0pM2p1AmHu8vGXyOwPtKj3MGGsl3hXryVroX" crossorigin="anonymous"></script>
@@ -238,11 +238,11 @@
 </script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-  <script src="payroll_durunuri_ledger_v1.js?v=cf-d8aa8fb003d0fcc08d5d30595ca52fef" integrity="sha384-OOzawxjTgiJIPWi+tWtBJWkGiip7t76A+V2tpEaxQyvuGkFgXSZBa3TObsMSekNV" crossorigin="anonymous"></script>
+  <script src="payroll_durunuri_ledger_v1.js?v=cf-ebfe7b23321e1cf4cd4542a41eceac50" integrity="sha384-WHFzCo45Vl8cRkT2XVuFG79JivNcDur8XB+w5bvzW5kxie6fOwekfq0UpQv9Qnsf" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-a0987637f5f9c660e3e189f5bd6a2336" integrity="sha384-MzMF63q709Xm0v52uoWSWc5MQFq6nbHq9hCDch8DlEyXdNmXpiHptGEQsaF05JLA" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
-  <script src="accounting_payment_dates.js?v=cf-00dd53b147f7ccc96c41764830ec1fa1" integrity="sha384-A04S9L7Gd/jU2N4rt6Jm4ZeuC+6QfwOUr8ZXOinnzeLKIvm3d9zLcvznrurmQhXo" crossorigin="anonymous"></script>
+  <script src="accounting_payment_dates.js?v=cf-3b7483914f9c1958771b79275d15926f" integrity="sha384-FoZG/KyqkTAzG37vODdPNboAi5grvIeQ9Hg4vn4ccekRJ0XDrTAm5Po2BdL/QToB" crossorigin="anonymous"></script>
 
   <style>
     .accounting-typo-dialog { box-sizing:border-box; width:min(36rem, calc(100vw - 1rem)); max-width:calc(100vw - 1rem); height:min(37rem, calc(100dvh - 1rem)); max-height:calc(100dvh - 1rem); overflow:auto; overflow-wrap:anywhere; }
@@ -7488,6 +7488,7 @@ async function buildApprovalSyncPlans(docs, fallbackDate, writer, options = {}) 
                 kind: approvalKind,
                 amount: effectiveAmount,
                 ...(expenseItems?{expenseItems}:{}),
+                classification:managed?confirmedPayment?.classification:null,
                 ...(managed?{initialExpense:true,approvedAmount:effectivePayment.approved,execution:effectivePayment.execution,
                     receiptFile:effectivePayment.receiptFile,receiptDocument:effectivePayment.receiptFile?{id:doc.id,coop_id:doc.coop_id}:null}:{}),
                 date: journalDate,
@@ -7659,7 +7660,7 @@ function approvalPostingReview(plans,payout={rows:[],version:null}){
         const support=plan.durunuriPlan;
         const planRows=[identity,sortedApprovalPosting(normalized),plan.salaryVersion,
             sortedApprovalPosting(plan.salaryRows||[]),plan.receiptDocument||null,
-            plan.insuranceBasisVersion||null,plan.partialPaid||0];
+            plan.insuranceBasisVersion||null,plan.partialPaid||0,plan.classification||null];
         const allocation=support?.rows?.length?[support.source_month,support.apply_month,support.approval_id,
             sortedApprovalPosting(support.rows)]:null;
         scopes.push({planRows,allocation});
@@ -11743,6 +11744,8 @@ function confirmSync(type) {
             const projects=Array.from(document.getElementById('projectSelect').options).filter(o=>!o.disabled&&o.value).map(o=>({name:o.value,site:o.dataset.site||null}));
             const expensePayments = await window.CoopPaymentDates.collect(expenseCandidates, today, {projects,cards:cardData,owner:paymentScope.identity,
                 hint:showAccBudget,
+                accounts:()=>getApprovalReclassMasterRowsByTypes(APPROVAL_RECLASS_TARGET_TYPES),
+                taxFree:isTaxFreeMasterValue,
                 executionEnabled:!window.ExpoRuntimeBridge});
             if (expensePayments === null || !current()) return;
             const salaryPayments = await window.CoopPaymentDates.collectSalary(getApprovalSalaryPaymentCandidates({...previewTargetState,targetDocs}, today), today);
@@ -11794,7 +11797,12 @@ function confirmSync(type) {
                     ...(plan.receiptFile?[`    새 영수증: ${plan.receiptFile.name}`]:
                         plan.execution.receipt_index==null?[]:[`    영수증: 결재 첨부 ${plan.execution.receipt_index+1}번`])
                 ]),
-                ...formatApprovalSyncExpenseItems(previewPlanResult.plans),
+                ...formatApprovalSyncExpenseItems(previewPlanResult.plans.filter(plan=>!plan.classification)),
+                ...previewPlanResult.plans.filter(p=>p.classification).flatMap(p=>[
+                    '  · '+p.description+' ('+p.amount.toLocaleString('ko-KR')+'원)',
+                    ...(p.expenseItems||[]).filter(x=>!x.unclassified).map(x=>'    '+x.account+' '+x.amount.toLocaleString('ko-KR')+'원'),
+                    ...p.classification.map(x=>'    '+x.account+' '+x.amount.toLocaleString('ko-KR')+'원'+(x.use_vat?' (부가세 포함)':''))
+                ]),
                 `- 재고 입고 매입전표: ${previewPlanResult.inventoryPurchaseCount || 0}건 · 취득원가 ${(previewPlanResult.inventoryPurchaseCostTotal || 0).toLocaleString()}원 · 공제 매입세액 ${(previewPlanResult.inventoryInputVatTotal || 0).toLocaleString()}원`,
                 `- 일반 지출 발생전표: ${previewPlanResult.accrualCount}건 (차)비용·지정 계정/(대)미지급금`,
                 `- 체크카드 즉시지출전표: ${previewPlanResult.checkCardCount}건 (차)비용·지정 계정/(대)보통예금`,
@@ -11900,10 +11908,11 @@ function confirmSync(type) {
                     &&(!recoveryMonths.length&&!salaryPlans.length||recoveryMonths.length>0&&payoutApprovalIds.length>0)
                     ?window.crypto.randomUUID():null;
                 if (entries.length > 0) {
-                    let insert = _supabase
-                        .from('ac_journal')
-                        .insert(entries)
-                        .select('Trans_ID');
+                    const parts=Object.fromEntries(runPlanResult.plans.filter(p=>p.classification)
+                        .map(p=>[p.transId,p.classification]));
+                    let insert = Object.keys(parts).length
+                        ?_supabase.rpc('erp_post_classified_expenses',{p_coop:paymentScope.owner.coop_id,p_rows:entries,p_parts:parts})
+                        :_supabase.from('ac_journal').insert(entries).select('Trans_ID');
                     const insuranceBasis=Object.fromEntries(runPlanResult.plans.filter(plan=>plan.insuranceBasisVersion)
                         .map(plan=>[String(plan.approvalId),plan.insuranceBasisVersion]));
                     if(Object.keys(insuranceBasis).length){

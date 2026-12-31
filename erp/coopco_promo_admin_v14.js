@@ -349,6 +349,14 @@
     const received=()=>bounded(rpc('admin_photo_received',{p_scope:scope,p_path:path,p_bytes:job.prepared.size}));
     job.loading=true;job.status=job.sent?'저장한 사진을 확인하고 있습니다.':'사진을 올리고 있습니다.';updatePhotos();
     try{
+      if(job.source&&!job.file){
+        job.status='공지 사진을 가져오는 중입니다.';updatePhotos();
+        const {data,error}=await bounded(api.storage.from('attachments').download(job.source));
+        if(!current())return;
+        if(error||!data?.size||data.size>5*1024*1024)throw Error('NOTICE_PHOTO');
+        job.file=window.CoopPhotoInput.file(new File([data],job.source.split('/').pop(),{type:data.type}));
+        if(!job.file||!/^image\/(jpeg|webp|png)$/.test(job.file.type))throw Error('NOTICE_FILE');
+      }
       if(!job.prepared){
         const [prepared]=await Promise.all([
           bounded(window.CoopPhotoInput.clean(job.file)),
@@ -824,9 +832,37 @@
           source_kind:item.source_kind,source_ref_id:item.source_ref_id,title:item.title,summary:item.summary||item.title,
           body_blocks:[{type:'paragraph',text:item.body||''}],cta_preset:cleanUrl?'external':'none',
           target_url:cleanUrl?.href??null,is_published:false};
+        const choices=[],pick=node('div',null,'pa-options');
+        if(item.source_kind==='coop_notice'&&item.coop_id)for(const photo of item.images||[]){
+          const path=String(photo.ref||'').slice('attachments/'.length);
+          if(!photo.ref?.startsWith('attachments/notices/'+item.coop_id+'/')||
+             !/^notices\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(jpe?g|png|webp)$/i.test(path))continue;
+          const input=node('input');input.type='checkbox';
+          choices.push({input,path});
+          const caption=node('label');caption.append(input,document.createTextNode(' '+photo.label));pick.append(caption);
+        }
         const existing=posts.find(p=>sameSource(p,value));
+        const warning=node('span');warning.setAttribute('role','alert');bar.append(warning);
+        let reading=false;
         const open=async refresh=>{
-          if(!await safeDiscard()||key!==epoch||turn!==importEpoch||!$('import-dialog').open)return;
+          if(reading)return;
+          const picked=choices.filter(c=>c.input.checked);
+          const kept=existing?.body_blocks?.filter(b=>b.type==='image').length||0;
+          if(picked.length+kept>5||(!refresh&&existing&&existing.body_blocks.length+picked.length>30)){
+            warning.textContent='본문 사진은 5장, 본문 항목은 30개까지입니다.';return;
+          }
+          reading=true;
+          try{
+            if(picked.length){
+              warning.textContent='사진 확인 중…';
+              const ok=await bounded(rpc('admin_check_images',{p_scope:item.coop_id,p_notice:item.source_ref_id,
+                p_refs:picked.map(c=>({ref:'attachments/'+c.path}))}));
+              if(ok!==true)throw Error('NOTICE_CHANGED');
+              warning.textContent='';
+            }
+            if(key!==epoch||turn!==importEpoch||!$('import-dialog').open||!await safeDiscard()||key!==epoch||turn!==importEpoch||!$('import-dialog').open)return;
+          }catch{warning.textContent='공개 공지와 첨부 사진을 다시 확인해 주세요.';return;}
+          finally{reading=false;}
           if(existing&&!posts.includes(existing)){
             void importList(kind);return;
           }
@@ -838,7 +874,16 @@
               draft.body_blocks=value.body_blocks.concat(images);
             }
           }else{draft=value;selected=null;}
+          const jobs=[];
+          for(const {path:source} of picked){
+            const target={type:'image',path:'',caption:''};
+            const scope=draft.coop_id,ext=source.split('.').pop().toLowerCase().replace('jpeg','jpg');
+            const job={target,source,draft,scope,epoch,area:node('div'),path:'coopco-promo/'+scope+'/'+crypto.randomUUID()+'.'+ext};
+            draft.body_blocks.push(target);photos.set(target,job);jobs.push(job);
+          }
           imported=true;dirty=true;paintForm();$('import-dialog').close();renderPreview();
+          // The same prepare, checked upload and retry path as a local photo.
+          for(const job of jobs)void uploadPhoto(job);
           if(existing)message(existing.is_published?'게시 중인 글입니다. 저장하면 공개 내용도 바뀝니다.':'기존 임시저장 글을 수정합니다.');
         };
         if(existing){
@@ -851,7 +896,9 @@
             $('import-dialog').close();void writePost('quick',value);
           }));
         }
-        a.append(node('h3',item.title),node('p',item.summary),bar);return a;
+        a.append(node('h3',item.title),node('p',item.summary));
+        if(choices.length)a.append(node('strong','본문에 추가할 사진'),pick);
+        a.append(bar);return a;
       }));
       if(!options.length)out.append(node('p','불러올 게시물이 없습니다.'));
     }catch{if(key===epoch&&turn===importEpoch)out.replaceChildren(node('p','게시물을 불러오지 못했습니다.'),button('다시 시도',()=>void importList(kind)));}

@@ -844,7 +844,7 @@
     var scope = {coopId,signal};
     var [approval, map] = await Promise.all([
       fetchCompletedInsuranceApproval(supabase, ym, signal, coopId),
-      getSupportMap(supabase, ym, scope)
+      options?.savedSupport ? { ...options.savedSupport } : getSupportMap(supabase, ym, scope)
     ]);
     if (signal?.aborted || getCurrentCoopId() !== coopId) throw new Error('현재 조합과 귀속월을 다시 확인하세요.');
     if (!approval) return map;
