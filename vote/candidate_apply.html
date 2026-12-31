@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.25
+Version: v1.0.26
 Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; preserve normal application flow.
 -->
 <html lang="ko" data-election-ui="candidate_apply" data-election-role="member">
@@ -15,8 +15,8 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
     <meta name="candidate-session-version" content="1.0.1">
     <link rel="modulepreload" href="/vote/candidate_session.js?v=cf-e9dbf5f5f5df76846a0826164913bb8a" integrity="sha384-s2xKtwMBGjbCoGdygeiP9WbQ93owNb+yBP4MJbJpLGVtgik6ROvKELOefPJSBclL" crossorigin="anonymous">
     <link rel="modulepreload" href="/vote/election_term.js?v=cf-d56092b59740aa96c715a842dab7754d" integrity="sha384-nJO+irMXzu0/Cy6G5KZGHKpdbHggqzk/NebGGojMRUHSLh59QmwsPVfqvqk1Hd5d" crossorigin="anonymous">
-    <link rel="modulepreload" href="./ElectionService_v1_0_23.js?v=cf-191d74c563c3b0ecbff147842ed4b8ad" integrity="sha384-TUcCYnGoqSybo6iih109EO6uvu7w3S/yC/irG7cdDyPZfGlgMYTRlnHSgjb4AUpl" crossorigin="anonymous">
-    <script>console.log('[Version] v1.0.25 | candidate_apply.html');</script>
+    <link rel="modulepreload" href="./ElectionService_v1_0_24.js?v=cf-c784f6cd11b18fa3c819fdd97868a7c2" integrity="sha384-1tevlez4qNDr2dL2g84V20U92PUFU1xHBpDJdwt0yoCJMa8HFjecU3NN8EXSUhTE" crossorigin="anonymous">
+    <script>console.log('[Version] v1.0.26 | candidate_apply.html');</script>
     <script src="../telegram_bot.js"></script>
     <link rel="stylesheet" href="style.css">
 <style>
@@ -340,6 +340,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
   <link rel="stylesheet" href="/vote/election_sunlit.css?v=1.0.0" integrity="sha384-EM+2KVmCuEtXJmDiFNZpkn91GaDeODCjha+sxsn+Z4sJBYfepT6TxPTCEm2EjYvr" crossorigin="anonymous">
   <script src="/vote/election_ui.js?v=1.0.5" integrity="sha384-QmHOErzf0uBhPtmOeFzwef0+j21aVtVDEaPgmYbiHnQf8M4Bz32U3AsNxF76E2Oh" crossorigin="anonymous" defer></script>
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<script defer src="/shared/photo_input_v1.js?v=cf-78562fd69c0b5aebf01027eae7df924d" integrity="sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1" crossorigin="anonymous"></script>
 </head>
 <body>
     <div class="container active">
@@ -654,7 +655,7 @@ Change: 2026-10-21 - Minimal demo branding and explicit simulated submission; pr
             } catch (e) {}
             return '';
         }
-    import { ElectionService, supabase } from './ElectionService_v1_0_23.js?v=cf-191d74c563c3b0ecbff147842ed4b8ad';
+    import { ElectionService, supabase } from './ElectionService_v1_0_24.js?v=cf-c784f6cd11b18fa3c819fdd97868a7c2';
     /* election-term:start */
     import { formatElectionTerm } from './election_term.js?v=cf-d56092b59740aa96c715a842dab7754d';
     /* election-term:end */

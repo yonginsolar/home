@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.591
+Version: v1.0.592
 Change: 2026-12-31 - 알림 관리에서 조합별 개인정보 안내 이메일 설정·미리보기.
 Change: 2026-12-28 - 승인대기 명부 입금 확인으로 첫 납입과 정회원 전환을 함께 처리.
 Change: 2026-12-28 - 명부 잔액 즉시 반영, 첫 납입 대조, 번호 검색·제명 필터·입금 매칭 보완.
@@ -31,7 +31,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.591';
+window.ADMIN_MEMBER_VERSION = 'v1.0.592';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -85,7 +85,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.591';
 <script src="/badges.js?v=cf-0464ba22e54465b1d18ea1b784d660ac" integrity="sha384-Y5WVxnaHY9r+qQjTIKBMwvYIwFMexScdEyXgsuc9CHXiHucHNp19/CBEpDQz6Jph" crossorigin="anonymous"></script>
 
 
-<link rel="preload" href="/erp/admin_member_core_nav_v18.js?v=cf-3dda09994902b77f98668e7e89b0ce71" as="script" fetchpriority="high" integrity="sha384-VUlKJDFDVTlQFhYw5DKFBHuWzScmeSeuw8Zc1DTPF3uoxqHcX1bv5ZwWOcxKvFxh" crossorigin="anonymous">
+<link rel="preload" href="/erp/admin_member_core_nav_v19.js?v=cf-27c5becb3f061471f442e30740a15765" as="script" fetchpriority="high" integrity="sha384-IVXXWdGNYClN7eUImluyb/WbJ8/VmRcaqc5TO77mBzQ1XFVNzNPiMKgk+2D1dXXJ" crossorigin="anonymous">
 <style>
   [data-notice-admin][hidden], [data-power-generation-admin][hidden] { display: none !important; }
   #noticeModal [inert], #powerGenerationModal [inert] { visibility: hidden; }
@@ -5389,9 +5389,9 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.591';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v24.js?v=cf-2bee845e99d826c88e0f726065039bf4" integrity="sha384-+OqZxfhidz0lsjsSnsSFXhlyxYsYN42OXJlJ9NqZ9t3XwpCThPVuTWXMHk+pvkyk" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v25.js?v=cf-9f7fe96ebfd09d673ea70eeb5fdfd411" integrity="sha384-9OY10xRo5vLDfALwPO0+bYQaB2bVytJaVqSRH9+lmpzuP4SlSlzwsUM/i4VmpcO5" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_core_nav_v18.js?v=cf-3dda09994902b77f98668e7e89b0ce71" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-VUlKJDFDVTlQFhYw5DKFBHuWzScmeSeuw8Zc1DTPF3uoxqHcX1bv5ZwWOcxKvFxh" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_core_nav_v19.js?v=cf-27c5becb3f061471f442e30740a15765" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-IVXXWdGNYClN7eUImluyb/WbJ8/VmRcaqc5TO77mBzQ1XFVNzNPiMKgk+2D1dXXJ" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
 <dialog id="hcrec-referral-admin-dialog" aria-labelledby="hcrec-referral-admin-title" class="border-0 rounded-3 shadow p-3" style="width:min(660px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:auto;color:inherit">
  <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap mb-3">

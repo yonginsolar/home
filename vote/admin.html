@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.71
+Version: v1.0.72
 Change: 2026-12-27 - 선거인·후보자 검색 결과와 선택 대상을 현재 검색어에 맞춰 관리.
 -->
 <html lang="ko" data-election-ui="admin" data-election-role="admin">
@@ -20,8 +20,8 @@ Change: 2026-12-27 - 선거인·후보자 검색 결과와 선택 대상을 현�
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <title>통합 선거 관리 시스템</title>
-    <link rel="modulepreload" href="./ElectionService_v1_0_23.js?v=cf-191d74c563c3b0ecbff147842ed4b8ad" integrity="sha384-TUcCYnGoqSybo6iih109EO6uvu7w3S/yC/irG7cdDyPZfGlgMYTRlnHSgjb4AUpl" crossorigin="anonymous">
-    <script>console.log('[Version] v1.0.71 | admin.html');</script>
+    <link rel="modulepreload" href="./ElectionService_v1_0_24.js?v=cf-c784f6cd11b18fa3c819fdd97868a7c2" integrity="sha384-1tevlez4qNDr2dL2g84V20U92PUFU1xHBpDJdwt0yoCJMa8HFjecU3NN8EXSUhTE" crossorigin="anonymous">
+    <script>console.log('[Version] v1.0.72 | admin.html');</script>
     <style>
         /* [수정] 박스 사이징 전역 적용 (검색창이 튀어나가는 문제 해결) */
 *, *::before, *::after {
@@ -294,6 +294,7 @@ Change: 2026-12-27 - 선거인·후보자 검색 결과와 선택 대상을 현�
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
   <link rel="stylesheet" href="/vote/admin_navigation_v1.css?v=20261203-batch2-1" integrity="sha384-9+WSUJQDh6s397Xe0PYlgGZun3Ahhfy+wMzVYAKXvm0C8Y0JgeLGwQS6e+dnA+FZ" crossorigin="anonymous">
   <script src="/vote/admin_navigation_v1.js?v=20261203-batch2-1" integrity="sha384-enzJ7c5r5WTpUXxeJXcaT/frpxmGM9fxNem+PNbbvdrYlPUieRt7XfMegBk7gyB3" crossorigin="anonymous"></script>
+<script defer src="/shared/photo_input_v1.js?v=cf-78562fd69c0b5aebf01027eae7df924d" integrity="sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1" crossorigin="anonymous"></script>
 </head>
 <body data-erp-workflow-theme="election" class="erp-workflow-v1 erp-ui-v2">
 
@@ -750,7 +751,7 @@ function safeUrl(value) {
     }
 }
     import { AdminService, electionRead } from './AdminService.js?v=20261213-views';
-    import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE, prepareCandidatePhoto } from './ElectionService_v1_0_23.js?v=cf-191d74c563c3b0ecbff147842ed4b8ad';
+    import { supabase, buildElectionVoteSummary, DISTRICT_VOTE_STATE, prepareCandidatePhoto } from './ElectionService_v1_0_24.js?v=cf-c784f6cd11b18fa3c819fdd97868a7c2';
     import { planVoterAssignments, moveVoterAssignment, insertVoterAssignments } from './voter_assignment.js?v=20261124-1';
 
     const KST_TZ_VOTE_ADMIN = 'Asia/Seoul';

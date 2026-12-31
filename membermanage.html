@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.364
+Version: v1.0.365
 Change: 2026-12-30 - 자유게시판 소개 동의·철회 및 확인창 초점, 긴 글과 비교 기호 표시 복구.
 Change: 2026-12-30 - 로그인 방법 관리 재진입 후 인증코드 받기 버튼 복원 및 해제 확인 시 이전 입력란 정리.
 Change: 2026-12-30 - 문서함 한글 제목 검색 시 조합형·분해형 일치, 일부 조회 실패와 빈 결과 구분.
@@ -71,7 +71,7 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
   <script data-group="overview" data-export="CoopMemberPortalWidgets" src="/shared/member_portal_widgets_v5.js?v=cf-92abe8c5ba8d3470f3d8909346278e58" crossorigin="anonymous" integrity="sha384-Tnw7l98u89XrZHT7+xIHxizCynCKc0y/ilDjXtQ11oCeUGzIN2t2/W3ih4lovG3m"></script>
   <link data-group="overview" rel="stylesheet" href="/shared/member_portal_widgets_v2.css?v=cf-f262c809b3226dc55fef006b4f06f9c1" integrity="sha384-TIFaKjPl5kqwqwKEWOamR2FWbbnMjhZSuhkAegjb1+7vxOtXvD6SQ0d/6dz8y6v/" crossorigin="anonymous">
 </template>
-    <script>console.log('[Version] v1.0.364 | membermanage.html');</script>
+    <script>console.log('[Version] v1.0.365 | membermanage.html');</script>
 <meta name="contribution-certificate-revision" content="20261010.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 정보 보기</title>
@@ -3392,7 +3392,7 @@ let portalCertificateAssetIntent = null;
 let portalConfettiPending = null;
 const portalFeatureAssets = (() => {
 const assets = {
-photoMetadata: ['/shared/photo_metadata_v2.js?v=cf-94c44265c125e68591ce0d66a6c4c7e3','sha384-VCVcxQLtYFC4ITDYjn+BctdTwKOiQ4Xf30lp7ZX/L8UbOmcPeMK1XXtE+ZmugYuW',()=>window.CoopPhotoMetadata?.version==='1.0.1'],
+photoInput: ['/shared/photo_input_v1.js?v=cf-78562fd69c0b5aebf01027eae7df924d','sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1',()=>window.CoopPhotoInput?.version==='1.0.0'],
 confetti: ['https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js','sha384-xgNdoEQu0JeBEAN3/f7mrS+EPOsrmARCvhS7PEpk7QI2wvo4YOF3xY3EjQGKHAY9',()=>typeof window.confetti==='function'],
 // The supported Kakao URL does not respond with CORS for a cross-origin SRI request.
 postcode: ['https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js','',()=>typeof (window.kakao?.Postcode||window.daum?.Postcode)==='function'],
@@ -4185,6 +4185,7 @@ state.current = portalPartnerSnapshot();state.file = state.current.file;
 portalPartnerDrafts.set(state.key,state);
 }
 function clearPortalPartnerDrafts() {
+partnerPhotoChoice = null;
 closePortalPartnerConfirmation(false);
 for (const state of portalPartnerDrafts.values()) {
 state.cancelRead?.();
@@ -4209,15 +4210,34 @@ restorePortalPartnerFileInput(snapshot.file);
 }
 function getPortalPartnerFileError(file) {
 if (!file) return '';
-if (!String(file.type || '').startsWith('image/')) return '이미지 파일만 선택해 주세요.';
+if (!file.size || !String(file.type || '').startsWith('image/')) return '이미지 파일만 선택해 주세요.';
 if (Number(file.size || 0) > 5 * 1024 * 1024) return '로고 이미지는 5MB 이하로 선택해 주세요.';
 return '';
 }
-function acceptPortalPartnerFile(input) {
+let partnerPhotoChoice = null;
+async function acceptPortalPartnerFile(input) {
 if (!currentPortalPartnerState()) return;
 portalPartnerState.fileChoiceRevision = (portalPartnerState.fileChoiceRevision || 0) + 1;
 portalPartnerState.feedbackRevision = (portalPartnerState.feedbackRevision || 0) + 1;
-const file = input.files?.[0] || null, error = getPortalPartnerFileError(file);
+const source = input.files?.[0] || null, state = portalPartnerState;
+const choice = {state};
+partnerPhotoChoice = null;
+let file = null, error = '';
+if (source) {
+if (!window.CoopPhotoInput) {
+partnerPhotoChoice = choice;
+document.getElementById('partnerSubmitButton').disabled = true;
+try { await portalFeatureAssets.load('photoInput'); }
+catch (_) { error = '사진 처리 기능을 불러오지 못했습니다. 다시 선택해 주세요.'; }
+if (partnerPhotoChoice !== choice) return;
+partnerPhotoChoice = null;
+if (!currentPortalPartnerState(state) || !canUsePortalPartner()) return;
+}
+if (!error) {
+file = window.CoopPhotoInput.file(source);
+error = getPortalPartnerFileError(file);
+}
+}
 if (error) {
 portalPartnerState.fileError = error + (portalPartnerState.file ? ' 이전에 선택한 사진은 유지했어요.' : ' 기존 작성 내용은 유지했어요.');
 restorePortalPartnerFileInput(portalPartnerState.file);
@@ -4267,7 +4287,7 @@ photoStatus.textContent = !photo?.offered ? '' : photo.pending
     : '사진 준비가 끝났어요. 신청은 아직 제출하지 않았어요. 내용을 확인한 뒤 신청/수정 하기를 눌러 주세요.';
 photoRetry.setAttribute('aria-busy',String(!!photo?.checking));photoRetry.setAttribute('aria-disabled',String(!!photo?.checking || portalPartnerWritePending || !canUsePortalPartner()));
 photoRetry.textContent = photo?.checking ? '사진 전송 확인 중…' : '사진 전송 다시 확인';
-document.getElementById('partnerSubmitButton').disabled = !!state.pending || !!state.checkWrite || !state.loaded || unchanged || portalPartnerWritePending || !!photo?.pending || !canUsePortalPartner();
+document.getElementById('partnerSubmitButton').disabled = partnerPhotoChoice?.state === state || !!state.pending || !!state.checkWrite || !state.loaded || unchanged || portalPartnerWritePending || !!photo?.pending || !canUsePortalPartner();
 document.getElementById('ptSelectedFile').textContent = current.file ? '선택한 사진: '+current.file.name : '';
 const fileError = document.getElementById('ptLogoFileError');
 fileError.textContent = state.fileError || '';fileError.hidden = !state.fileError;
@@ -4284,6 +4304,7 @@ else if (logo.getAttribute('src') !== src) logo.src = src;
 preview.classList.toggle('hidden',!src);
 }
 function capturePortalPartnerRequest() {
+if (partnerPhotoChoice?.state === portalPartnerState) return null;
 if (!currentPortalPartnerState() || !canUsePortalPartner() || !portalPartnerState.loaded || portalPartnerState.pending || portalPartnerState.checkWrite || portalPartnerWritePending || currentPortalPartnerPhoto()?.pending) return null;
 const snapshot = portalPartnerSnapshot();
 if (unchangedPartnerRequest(portalPartnerState,snapshot)) return null;
@@ -15526,9 +15547,9 @@ const rawExt = String(file.name || '').split('.').pop() || 'png';
 const safeExt = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'png';
 const fileName = `partners/${coopId}/${profileId}/${Date.now()}_${Math.random().toString(36).slice(2, 11)}.${safeExt}`;
 
-await portalFeatureAssets.load('photoMetadata');
+await portalFeatureAssets.load('photoInput');
 if (!currentPortalPartnerRequest(request)) throw new Error('신청 대상이 변경되었습니다.');
-file = await window.CoopPhotoMetadata.clean(file);
+file = await window.CoopPhotoInput.clean(file);
 if (!currentPortalPartnerRequest(request)) throw new Error('신청 대상이 변경되었습니다.');
 if (window.CoopDisplayImages) return window.CoopDisplayImages.upload(_supabase, file, fileName);
 const { error: uploadError } = await _supabase.storage

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!doctype html>
-<!-- Version: v1.1.10 -->
+<!-- Version: v1.1.11 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -20,7 +20,7 @@
   <script src="/erp/assets/vendor/supabase-js-2.112.2.a57ec93710be.js" integrity="sha384-B2duOBIryCXbX4eDE4BdJwtNkQMRQde3o6IsjfPW28E6aH1CYE96hHeZRG3zY56O" crossorigin="anonymous"></script>
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/member_capital.js?v=cf-1929f60aa6d74a18c5063f0d925c8ee7" integrity="sha384-p3cegbVRt8ddO+8doukcdykjj3nqM87Aocz9GU+S0q5EEYYu+0FuXAi6toU0G5y9" crossorigin="anonymous"></script>
-<script src="/shared/coop_logo_upload.js?v=cf-be16b51e7a5a7f26df68dcb28f53577a" integrity="sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK" crossorigin="anonymous"></script>
+<script src="/shared/coop_logo_upload_v2.js?v=cf-e1c9485906740dfc6ec1de63f4b3ee4e" integrity="sha384-R9biOFLRRLO7BoAbIeyTZn3Le05fG6hSlHoHdVkDDAfQV3DUytFjG+MWQss00G2R" crossorigin="anonymous"></script>
 <script src="/shared/coop_favicon_field.js?v=cf-a51de2881343f61b87eb1f36a93b7909" integrity="sha384-AOj0Mu1FmXPLQf8LZQowTXOCIsE4s6g3PYVKGvWdRqEwMMMB9ORa+sQ1+lUTiwZl" crossorigin="anonymous"></script>
 <script src="member_capital_settings_v2.js?v=cf-1b8d0932cdc0411ee4a114de780c32b1" integrity="sha384-UGhVo9Ace7XE/7JZzOLy9VfMFEZeXYysRP8Bd6G4ZC5caQAO02GszlJFI4ovDxSp" crossorigin="anonymous"></script>
 <script src="/erp/assets/vendor/bootstrap-5.3.0-bundle.aa53d582f97e.js?v=cf-79d389867607b6c689ecd4ea998897a4" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
@@ -42,6 +42,7 @@
   <link rel="stylesheet" href="./erp_ui_common_v1.css?v=1.0.0" integrity="sha384-niodDcGsGAUoztn3/NbKkNJXkyc3phcpFjuSEc3r3gzJO+rny1ut14+p3vgn/S16" crossorigin="anonymous">
   <link rel="stylesheet" href="./energy_village_v2.css?v=2.0.0" integrity="sha384-+T9r95LU7AY1Yz3UXg2Us6vGwdWVogljMX2xgUNxeYZbg3mHdjR+5WBtgwOHREgO" crossorigin="anonymous">
 <script src="/shared/modal_scroll.js?v=1.0.0" integrity="sha384-Eh9AmJF4ObRpqEmF5bUjTeUpLb2ID9o6lidlEzx94LKwItIxTRqGs+xRmQLzc5uB" crossorigin="anonymous" defer></script>
+<script defer src="/shared/photo_input_v1.js?v=cf-78562fd69c0b5aebf01027eae7df924d" integrity="sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1" crossorigin="anonymous"></script>
 </head>
 <body class="erp-unified erp-pc-workspace erp-page-village-info erp-ui-v2">
   <main class="page">
@@ -173,7 +174,8 @@
       discardPreview(inputId);
       const restore = () => inputId === 'sealFile' ? refreshSeal() : refreshLogo();
       try {
-        validateImageFile(file);
+        if (inputId === 'logoFile' && file) CoopLogoUpload.validate(file);
+        else validateImageFile(file);
         if (!file) {
           void restore();
           return;

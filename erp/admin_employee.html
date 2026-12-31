@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.240
+Version: v1.0.241
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
 Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에서 활성 부서 누락 방지.
@@ -3945,7 +3945,8 @@ const employeeFeatureAssets = (() => {
         ErpWorkflowAssets:'workflow_assets_print_v1.js',
         HrInsuranceStatus:'hr_insurance_status.js?v=1.0.1',
         CoopCompanySealUpload:'/shared/company_seal_upload.js?v=20261009-17',
-        CoopLogoUpload:'/shared/coop_logo_upload.js?v=1.1.0',
+        CoopPhotoInput:'/shared/photo_input_v1.js?v=cf-78562fd69c0b5aebf01027eae7df924d',
+        CoopLogoUpload:'/shared/coop_logo_upload_v2.js?v=cf-e1c9485906740dfc6ec1de63f4b3ee4e',
         CoopFaviconField:'/shared/coop_favicon_field.js?v=1.0.1',
         CoopLogoSettings:'coop_logo_settings.js?v=1.1.4',
         CoopCertificateSetup:'coop_certificate_setup.js?v=cf-9bc5d2cf988ba313296534d80a5ba248',
@@ -3989,7 +3990,8 @@ const employeeFeatureAssets = (() => {
                 PayrollImportGuard:'sha384-NeMI3/YBf0MhMQzReY6qSLRrFQRerOuim12y6V6PvCpFACyg8cea2hpOJUfwXWc8',
                 ErpWorkflowAssets:'sha384-Y1ouImMNdgejf/IoEufA9cl7zESy2MnClk81r+cNhtZG4JnjQq3QW7DEgdM5BI6U',
                 CoopCompanySealUpload:'sha384-3/E/tRdpidaFjxEd0SRgmXkTpWV9ogIl+rZrhWlkDP3gzZsNhykcXCsSBXUq2Icl',
-                CoopLogoUpload:'sha384-1mz6F5A8wyebk32BHR/XFcVhk4r4eC3kq3r0E4whkeou4i83GXaHnwbgci5ud3WK',
+                CoopPhotoInput:'sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1',
+                CoopLogoUpload:'sha384-R9biOFLRRLO7BoAbIeyTZn3Le05fG6hSlHoHdVkDDAfQV3DUytFjG+MWQss00G2R',
                 CoopFaviconField:'sha384-AOj0Mu1FmXPLQf8LZQowTXOCIsE4s6g3PYVKGvWdRqEwMMMB9ORa+sQ1+lUTiwZl',
                 CoopLogoSettings:'sha384-uXRlmE088lk9e3VlGoDV7HWRdos0efhRj5k9Bfi8cpIpHZDi0wONQ7FaxOLNBHxv',
                 CoopCertificateSetup:'sha384-DZvv9XbCdHk8dabFvRDjSAOJ3BwHtu0knuvdD8lY1Zr3uUS4Qm8F3j+lOeKcOGHA',
@@ -6640,7 +6642,7 @@ async function loadSettings({ throwOnError = false, loadAuxiliary = false, isCur
     isCurrent = () => !coopProfileAuthInvalidated && owner === getHrSettingsOwner() && visit === hrSettingsFeatureVisit && stillCurrent();
     if (!isCurrent()) throw new Error('HR_SETTINGS_CONTEXT_CHANGED');
     ensureCoopProfileFields();
-    await employeeFeatureAssets('CoopCompanySealUpload','CoopLogoUpload','CoopFaviconField', 'CoopCertificateSetup',
+    await employeeFeatureAssets('CoopPhotoInput','CoopCompanySealUpload','CoopLogoUpload','CoopFaviconField', 'CoopCertificateSetup',
         'CoopMemberCapital', 'openMemberCapitalSettings', 'MemberAdmissionPolicy', 'ERPCoopSettingsGroups');
     if (!isCurrent()) throw new Error('HR_SETTINGS_CONTEXT_CHANGED');
     await employeeFeatureAssets('CoopLogoSettings'); // Its mount consumes the favicon controller.
