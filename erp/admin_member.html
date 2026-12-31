@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.590
+Version: v1.0.591
+Change: 2026-12-31 - 알림 관리에서 조합별 개인정보 안내 이메일 설정·미리보기.
 Change: 2026-12-28 - 승인대기 명부 입금 확인으로 첫 납입과 정회원 전환을 함께 처리.
 Change: 2026-12-28 - 명부 잔액 즉시 반영, 첫 납입 대조, 번호 검색·제명 필터·입금 매칭 보완.
 Change: 2026-12-28 - 이름 검색에서 가입 대기자 확인, 최초 납입과 추가 출자 구분.
@@ -30,7 +31,7 @@ Change: 2026-12-22 - 조합 기본 설정 모달 유지 및 문서함 경로 통
 <meta name="admin-contribution-certificate-revision" content="20261010.1">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
 <script>
-window.ADMIN_MEMBER_VERSION = 'v1.0.590';
+window.ADMIN_MEMBER_VERSION = 'v1.0.591';
   console.log('[Version] ' + window.ADMIN_MEMBER_VERSION + ' | admin_member.html');
   document.addEventListener('DOMContentLoaded', function () {
     var badge = document.getElementById('appVersionBadge');
@@ -285,6 +286,11 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.590';
         position:absolute;inset-block-start:-8px;inset-inline-end:4px;
         margin:0!important;padding:1px 4px;line-height:1;pointer-events:none
       }
+      body[data-erp-mobile-task="member"] #member-local-menu:has(.member-mobile-tab-order #nav-notifications:not(.hidden,.d-none,[hidden])) {grid-template-columns:repeat(2,minmax(0,1fr))}
+      body[data-erp-mobile-task="member"] #member-local-menu .member-mobile-tab-order #nav-notifications:not(.hidden,.d-none,[hidden]) {
+        display:flex!important;align-items:center;justify-content:center;order:4;min-height:44px;padding:4px 2px;margin:0;font-size:15px
+      }
+      body[data-erp-mobile-task="member"] #member-local-menu #nav-notifications>i {display:none}
       body[data-erp-mobile-task="member"] #member-related-work {display:none}
     }
   </style>
@@ -436,7 +442,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.590';
 (() => {
   if(document.body.dataset.erpMobileTask!=='member')return;
   const rail=document.getElementById('member-local-menu');
-  const tabs=['nav-members','nav-applications','nav-dashboard'].map(id=>document.getElementById(id));
+  const tabs=['nav-members','nav-applications','nav-dashboard','nav-notifications'].map(id=>document.getElementById(id));
   if(!rail||tabs.some(tab=>!tab||!rail.contains(tab)))return;
   const narrow=matchMedia('screen and (max-width: 991.98px)');
   let group=null,positions=[];
@@ -5383,7 +5389,7 @@ window.ADMIN_MEMBER_VERSION = 'v1.0.590';
 
 
 <script src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-<script src="/erp/admin_member_assets_home_edit_v22.js?v=cf-4fa42da62fe4a13d270fab4619e95156" integrity="sha384-s9bU+dAyFw3lRoCoOcQO9goPtl4mbuxfLGXfl/yYFKsf/ivSNk+FSOVHfYKrAWvI" crossorigin="anonymous"></script>
+<script src="/erp/admin_member_assets_home_edit_v23.js?v=cf-208985f9facb13e4a5c324b4df545974" integrity="sha384-ghKirENd+Ze6JcE2Kwofl5AIT/7uG24Ky3/BXA2UU4WgkbGd7ztBwfU1XLyfngCJ" crossorigin="anonymous"></script>
 <script src="/shared/cooperative_rules.js?v=cf-64dbdad112808cdbc3fd7b9ac90bc0b3" integrity="sha384-CNofpCsGT79mVM66AV3CQF70jY7BgpDxeT0jL1BAEx0675brG6fVT0wfhFXtF9Bn" crossorigin="anonymous"></script>
 <script src="/erp/admin_member_core_nav_v18.js?v=cf-3dda09994902b77f98668e7e89b0ce71" fetchpriority="high" onerror="AdminMemberAssets.showBootFailure()" integrity="sha384-VUlKJDFDVTlQFhYw5DKFBHuWzScmeSeuw8Zc1DTPF3uoxqHcX1bv5ZwWOcxKvFxh" crossorigin="anonymous"></script>
 <script src="../shared/modal_layering_helper.js?v=cf-8cfcb62a3314bf50033dc88833258b3b" integrity="sha384-EPrytD9ACjVqBUMDfhuREluy+GvJfqAmEh9XJCDcNNYvSmJd2BIAQfE8X9lc7aVJ" crossorigin="anonymous"></script>
