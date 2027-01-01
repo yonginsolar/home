@@ -1,9 +1,10 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.305 | 연말 결산 보고서 · 예산 대비 실적표 별첨 -->
+<!-- Version: v1.0.306 | 연말 결산 보고서 · 예산 대비 실적표 별첨 -->
 <html>
 <head>
-<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
   <script>console.log('[Version] ui.20261013.1 | accounting.html');</script>
@@ -241,7 +242,7 @@
   <script src="payroll_durunuri_ledger_v4.js?v=cf-b751e39d41e7f94491306ff794472c88" integrity="sha384-jZWPySYtD+46zSWwXJsPMv3fVcKAxMSV5nD20ugko0ua+RTAGwn4xreuy86GTFUe" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-3ba43e4f53f29124ffd33640edb76053" integrity="sha384-HqIlQiQExox55qWCm90rt9pkw+4yp22MlGeoTzUQVliwnJtPMne3HKlV0y4ptfOc" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
-  <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution_v1_2_2.js?v=cf-0d8f7f89a6bc6fa792237d025a7703ba" integrity="sha384-0Kn+dyCj+h7GhEZw48c08NK6kmqmTos2LXZJqpdPcJrKehPRH8xm3AMAtt6q23da" crossorigin="anonymous"></script>
   <script src="accounting_payment_dates.js?v=cf-4076f28cbea4b89163d511cc46d4a536" integrity="sha384-Z27Gqmur9xyfvNy1f/M8wxtjh7lMeIJdNPjnV40kTzwXiJlpbVf61mKWxM+cqFZ+" crossorigin="anonymous"></script>
 
   <style>
@@ -13294,6 +13295,9 @@ async function openExpenseExecutionReceipt(button) {
     const guard=window.CoopAccountingHistory.guard(),owner=myInfo;
     const current=()=>guard()&&owner===myInfo&&button.isConnected;
     const status=button.nextElementSibling;
+    const tab=CoopPrivateFiles.reserve();
+    if(!tab){status.textContent='새 창을 허용해 주세요.';return;}
+    let opened=false;
     button.disabled=true;status.textContent='확인 중…';
     try {
         const execution=window.CoopExpenseExecution,docId=button.dataset.docId;
@@ -13309,13 +13313,11 @@ async function openExpenseExecutionReceipt(button) {
         }
         if(!current())return;
         if(!path)throw Error('RECEIPT_UNAVAILABLE');
-        const url=await execution.readReceiptLink(_supabase,path);
+        const blob=await execution.readReceiptFile(_supabase,path);
         if(!current())return;
-        const anchor=document.createElement('a');anchor.textContent='영수증 열기';anchor.href=url;anchor.target='_blank';anchor.rel='noopener noreferrer';
-        status.replaceChildren(anchor);
-        setTimeout(()=>{if(status.contains(anchor))status.textContent='';},85000);
+        CoopPrivateFiles.show(tab,blob,path.split('/').pop());opened=true;status.textContent='';
     } catch(_) {if(current())status.textContent='영수증을 열 수 없습니다. 결재 문서에서 첨부를 확인해 주세요.';}
-    finally {if(current())button.disabled=false;}
+    finally {if(!opened)CoopPrivateFiles.cancel(tab);if(current())button.disabled=false;}
 }
 
 async function editJournalDateByButton(button) {

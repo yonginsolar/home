@@ -3,6 +3,7 @@
 <!-- Version: v1.1.32 | 본인 급여명세서 지원금 조회·출력 -->
 <html lang="ko">
 <head>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
 <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
@@ -3633,8 +3634,8 @@ function loadMypageCertificatePrint() {
             else {script.remove();reject(Error('CERTIFICATE_PRINT_ASSET_UNAVAILABLE'));}
         };
         const timer=setTimeout(()=>finish(false),15000);
-        script.src='/erp/employee_certificate_print_v4.js?v=cf-86ac68d438457999aa30ca508c5203cf';
-        script.integrity='sha384-8SBoKNXd0EqAzy5s1m2SYIM8vu95/I9fmyAuNn6y3LbuTcGCd403b2vrU0tU4Fwg';
+        script.src='/erp/employee_certificate_print_v5.js?v=cf-12b5460e6f14cbe8ef0d4cc20305017f';
+        script.integrity='sha384-Y0/Z2rAVVk/vazNF1C/8OV/br0ri7eNaVTUf0yYDDE9CC8BCilIkQCntxiZkz5kb';
         script.crossOrigin='anonymous';
         script.onload=()=>finish(window.EmployeeCertificatePrint?.version==='4.0.0');
         script.onerror=()=>finish(false);

@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
@@ -145,11 +146,10 @@
     button.disabled=true;
     button.setAttribute('aria-busy','true');
     try {
-      // Sign only the requested object, never a list of links that can expire while reading.
-      const data=await bounded(supabase.storage.from('attachments').createSignedUrl(path,600));
+      const controller=new AbortController();
+      const file=await bounded(CoopPrivateFiles.read(supabase,'attachments',path,controller.signal).then(data=>({data})),controller);
       if (ticket!==epoch || !button.isConnected || popup.closed || popup.location.href!=='about:blank') return;
-      if (!data?.signedUrl) throw new Error('NO_LINK');
-      popup.location.replace(data.signedUrl);
+      CoopPrivateFiles.show(popup,file,button.textContent||path.split('/').pop());
       openingFiles.delete(popup);
     } catch (_) {
       if (ticket===epoch && button.isConnected) feedback.textContent='첨부파일 조회 실패 · 파일을 다시 눌러 주세요.';

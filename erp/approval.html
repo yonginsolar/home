@@ -1,9 +1,10 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.246 | 예산 등록 전 기안한 지출의 연결·결재 잔액 갱신 -->
+<!-- Version: v1.2.247 | 예산 등록 전 기안한 지출의 연결·결재 잔액 갱신 -->
 <html lang="ko">
 <head>
-<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog_v1_1.js?v=cf-7dc8fc29b4223e0100f5ee3628708333" integrity="sha384-tCpWFdciV61dadwPTtfT+U592nZW7YH8aTnSZPRUCI1CFUcPapI9LhOD3cewIuDE" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
@@ -15,7 +16,7 @@
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
   <script>console.log('[Version] v1.2.246 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution_v1_2_2.js?v=cf-0d8f7f89a6bc6fa792237d025a7703ba" integrity="sha384-0Kn+dyCj+h7GhEZw48c08NK6kmqmTos2LXZJqpdPcJrKehPRH8xm3AMAtt6q23da" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11257,29 +11258,15 @@ function extractDisplayFileName(rawRef, fallback = '첨부파일') {
     }
 }
 
-async function resolveStorageUrl(rawRef, expiresSec = 3600, options = {}) {
-    if (window.ExpoRuntimeBridge && rawRef === 'expo-example:receipt.svg') {
-        if (window.ExpoRuntimeBridge.status().stopped) throw new Error('DEMO_ACCESS_ENDED');
-        return new URL('/demos/erp-expo/examples/receipt.svg', window.location.origin).href;
-    }
-    const ref = parseStorageObjectRef(rawRef);
-    if (!ref) {
-        if (options.strict && !/^https?:\/\//i.test(String(rawRef || ''))) throw new Error('ATTACHMENT_UNAVAILABLE');
-        return String(rawRef || '');
-    }
-    try {
-        const download = options.download !== false;
-        const opts = download && ref.downloadName ? { download: ref.downloadName } : undefined;
-        const { data, error } = await _supabase.storage.from(ref.bucket).createSignedUrl(ref.path, expiresSec, opts);
-        if (error || !data?.signedUrl) {
-            if (options.strict) throw Object.assign(new Error('ATTACHMENT_UNAVAILABLE'), { status: error?.statusCode || error?.status });
-            return String(rawRef || '');
-        }
-        return data.signedUrl;
-    } catch (error) {
-        if (options.strict) throw error;
-        return String(rawRef || '');
-    }
+async function readApprovalFile(rawRef,signal) {
+    const ref=parseStorageObjectRef(rawRef);
+    if(ref)return CoopPrivateFiles.read(_supabase,ref.bucket,ref.path,signal);
+    const demo=window.ExpoRuntimeBridge&&rawRef==='expo-example:receipt.svg';
+    if(demo&&window.ExpoRuntimeBridge.status().stopped)throw Error('DEMO_ACCESS_ENDED');
+    if(!demo&&(!/^https?:\/\//i.test(String(rawRef))||/\/storage\/v1\/|[?&]token=/i.test(rawRef)))throw Error('ATTACHMENT_UNAVAILABLE');
+    const res=await fetch(demo?'/demos/erp-expo/examples/receipt.svg':rawRef,{signal,credentials:'omit',cache:'no-store'});
+    if(!res.ok)throw Error('ATTACHMENT_UNAVAILABLE');
+    return res.blob();
 }
 
 function boundedApprovalAttachmentRead(work) {
@@ -11355,6 +11342,7 @@ function renderAttachmentPreviewModal({ title, meta, url, previewType }) {
 
     titleEl.textContent = title || '첨부파일 바로보기';
     metaEl.textContent = meta || 'PDF와 이미지를 웹에서 바로 볼 수 있습니다.';
+    downloadEl.onclick=null;
     downloadEl.href = url || '#';
     downloadEl.classList.toggle('hidden', !url);
 
@@ -11387,13 +11375,7 @@ function getAttachmentTypeLabel(fileNameOrRef, mimeType = '') {
 }
 
 async function fetchPreviewBlob(rawRef, expiresSec = 3600) {
-    const blob = await boundedApprovalAttachmentRead(async signal => {
-        const signedUrl = await resolveStorageUrl(rawRef, expiresSec, { download: false, strict:true });
-        if (signal.aborted) throw new Error('ATTACHMENT_READ_TIMEOUT');
-        const response = await fetch(signedUrl, {signal});
-        if (!response.ok) throw new Error('ATTACHMENT_UNAVAILABLE');
-        return response.blob();
-    });
+    const blob = await boundedApprovalAttachmentRead(signal=>readApprovalFile(rawRef,signal));
     return {
         url: URL.createObjectURL(blob),
         blob,
@@ -18624,11 +18606,7 @@ async function printApprovalSubmitPreview(preview) {
                 const ref=original.find(a=>a.rawRef===item.rawRef);
                 if(ref?.attachmentFile instanceof File)return ref.attachmentFile;
                 if(!approvalPrintObjectKey(item.rawRef))throw assets.sourceError();
-                const url=await resolveStorageUrl(item.rawRef,90,{download:false,strict:true});
-                if(!check()||!/^https?:\/\//i.test(url))throw assets.sourceError();
-                const res=await fetch(url,{signal:readSignal,credentials:'omit',cache:'no-store'});
-                if(!res.ok)throw assets.sourceError();
-                return res.blob();
+        return readApprovalFile(item.rawRef,readSignal);
             }}),
             related?window.ERPReadDeadline.run(s=>loadApprovalRelatedDocById(related,s),{signal}):null
         ]);
@@ -23153,18 +23131,28 @@ function openSignedDoc(encodedUrl) {
     return openAttachment(encodedUrl);
 }
 
-async function openAttachment(encodedUrl, isCurrent = approvalAttachmentReadContext(), expiresSec = 60 * 60 * 6) {
+async function openAttachment(encodedUrl, isCurrent = approvalAttachmentReadContext(), failed = null) {
     if (!encodedUrl) return;
     const current = isCurrent;
     try {
         const rawUrl = decodeURIComponent(encodedUrl);
-        const url = await boundedApprovalAttachmentRead(() => resolveStorageUrl(rawUrl, expiresSec, {strict:true}));
+        const ref=parseStorageObjectRef(rawUrl);
+        if(!current())return;
+        if(!ref){
+            if(!/^https?:\/\//i.test(rawUrl)||/\/storage\/v1\/|[?&]token=/i.test(rawUrl))throw Error('ATTACHMENT_UNAVAILABLE');
+            window.open(rawUrl,'_blank','noopener,noreferrer');return;
+        }
+        const tab=CoopPrivateFiles.reserve();
+        if(!tab)return showAlert('새 창을 열 수 없습니다. 브라우저의 팝업 차단 여부를 확인해 주세요.');
+        try{
+            const file=await boundedApprovalAttachmentRead(signal=>readApprovalFile(rawUrl,signal));
+            if(!current())return CoopPrivateFiles.cancel(tab);
+            CoopPrivateFiles.show(tab,file,extractDisplayFileName(rawUrl));
+        }catch(e){CoopPrivateFiles.cancel(tab);throw e;}
+    } catch (error) {
         if (!current()) return;
-        const opened = window.open(url, '_blank');
-        if (opened) { try { opened.opener = null; } catch (_) {} }
-        else showAlert('새 창을 열 수 없습니다. 브라우저의 팝업 차단 여부를 확인해 주세요.');
-    } catch (_) {
-        if (current()) showAlert('첨부파일을 열 수 없습니다. 다시 시도해 주세요. 문제가 계속되면 담당자에게 문의해 주세요.');
+        if (typeof failed === 'function') return failed(error);
+        showAlert('첨부파일을 열 수 없습니다. 다시 시도해 주세요. 문제가 계속되면 담당자에게 문의해 주세요.');
     }
 }
 
@@ -23176,6 +23164,16 @@ async function openAttachmentPreview(encodedUrl) {
     const rawUrl = decodeURIComponent(encodedUrl);
     const fileName = extractDisplayFileName(rawUrl, '첨부파일');
     const bodyEl = document.getElementById('attachmentPreviewBody');
+    resetAttachmentPreviewObjectUrl();
+    const open=document.getElementById('attachmentPreviewDownload');
+    const resetOpen=()=>{if(open){open.onclick=null;open.classList.add('hidden');open.removeAttribute('href');}};
+    const failed=error=>{
+        if(!current())return;
+        resetAttachmentPreviewObjectUrl();
+        resetOpen();
+        if (bodyEl) renderApprovalAttachmentFailure(bodyEl,error,()=>{if(current())void openAttachmentPreview(encodedUrl);});
+    };
+    resetOpen();
     if (bodyEl) bodyEl.innerHTML = '<div class="d-flex align-items-center justify-content-center text-muted" style="min-height: 360px;">첨부파일을 불러오는 중입니다.</div>';
     if (attachmentPreviewModalInstance) attachmentPreviewModalInstance.show();
     try {
@@ -23187,18 +23185,17 @@ async function openAttachmentPreview(encodedUrl) {
             if (!previewType) {
                 throw new Error('unsupported-preview-type');
             }
-            renderAttachmentPreviewModal({
+        renderAttachmentPreviewModal({
                 title: fileName,
                 meta: [typeLabel, sizeLabel].filter(Boolean).join(' · ') || (previewType === 'pdf' ? 'PDF 바로보기' : '이미지 바로보기'),
                 url,
                 previewType
             });
-    } catch (error) {
-        if (!current()) return;
-        const downloadEl = document.getElementById('attachmentPreviewDownload');
-        if (downloadEl) { downloadEl.classList.add('hidden'); downloadEl.removeAttribute('href'); }
-        if (bodyEl) renderApprovalAttachmentFailure(bodyEl, error, () => { if (current()) void openAttachmentPreview(encodedUrl); });
-    }
+        if(open){
+            open.href='#';
+            open.onclick=e=>{e.preventDefault();if(current())void openAttachment(encodedUrl,current,failed);};
+        }
+    } catch (error) { failed(error); }
 }
 
 function openLocalAttachmentPreview(fileIndex, trigger) {
@@ -23274,11 +23271,7 @@ async function buildApprovalPrintableDoc(doc, {current,signal,onProgress}) {
         check();
         if(!approvalPrintObjectKey(item.rawRef) && !(window.ExpoRuntimeBridge && item.rawRef==='expo-example:receipt.svg'))throw assets.sourceError();
         try {
-            const url=await resolveStorageUrl(item.rawRef,90,{download:false,strict:true});
-            if(!/^https?:\/\//i.test(url)||readSignal.aborted)throw Error('APPROVAL_PRINT_FILE_READ');
-            const response=await fetch(url,{signal:readSignal,credentials:'omit',cache:'no-store'});
-            if(!response.ok)throw Error('APPROVAL_PRINT_FILE_READ');
-            return response.blob();
+            return await readApprovalFile(item.rawRef,readSignal);
         } catch (_) {throw Error('APPROVAL_PRINT_FILE_READ');}
     }});
     check();
@@ -24744,9 +24737,9 @@ async function prepareApprovalDecisionEvidence(state,current,controller) {
         if(!current())throw Error('APPROVAL_DECISION_VIEW_CHANGED');
         const ref=state.refs[state.uploaded],file=state.files[state.uploaded];
         if(state.uncertain) {
-            const check=await waitApprovalDecision(()=>_supabase.storage.from(APPROVAL_DECISION_EVIDENCE).createSignedUrl(ref.path,15),controller);
+            const check=await waitApprovalDecision(()=>_supabase.storage.from(APPROVAL_DECISION_EVIDENCE).info(ref.path),controller);
             if(!current())throw Error('APPROVAL_DECISION_VIEW_CHANGED');
-            if(check.data?.signedUrl){state.uploaded++;state.uncertain=false;continue;}
+            if(!check.error&&check.data){state.uploaded++;state.uncertain=false;continue;}
             if(!(Number(check.status||check.error?.status||check.error?.statusCode)===404
                 || /\b(object|resource) not found\b/i.test(check.error?.message||'')))throw Error('APPROVAL_DECISION_UPLOAD_UNCONFIRMED');
         }
@@ -25165,12 +25158,9 @@ function renderApprovalDecisionEvidence(record,doc,refs) {
             if(button.disabled||!context())return;
             button.disabled=true;status.textContent='';
             try{
-                const {data,error}=await _supabase.storage.from(APPROVAL_DECISION_EVIDENCE)
-                    .createSignedUrl(item.path,60,{download:item.name});
+                const blob=await CoopPrivateFiles.read(_supabase,APPROVAL_DECISION_EVIDENCE,item.path);
                 if(!button.isConnected||!context())return;
-                if(error||!data?.signedUrl)throw Error('EVIDENCE_UNAVAILABLE');
-                const a=document.createElement('a');a.href=data.signedUrl;a.download=item.name;a.rel='noopener noreferrer';
-                document.body.append(a);a.click();a.remove();
+                CoopPrivateFiles.save(blob,item.name);
             }catch(_){if(button.isConnected&&context())status.textContent='증빙을 내려받을 수 없습니다.';}
             finally{button.disabled=false;}
         };

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.115
+			    Version: v1.0.116
                 Change: 총회 자료 공유 링크·포털 재배포와 첨부 판본 동기화.
                 Change: 총회 자료와 의사록·감사보고서의 열람 판본 재확인.
                 Change: Revalidate call notices and board packets on resume, print and attachment access.
@@ -10,7 +10,8 @@
 <html lang="ko">
 <head>
   <meta name="erp-workspace-revision" content="20261209.canonical">
-<script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
     <script src="/shared/coop_dialog.js?v=cf-e8c2b429d7eba034019723a71fdf6eef" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
     <script src="/shared/workflow_help_v2.js?v=cf-4da4dcfb3d780a9f99823ff72163c34b" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
     <meta charset="UTF-8">
@@ -605,7 +606,7 @@
     </div>
 
     <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
-    <script src="../shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c" integrity="sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D" crossorigin="anonymous"></script>
+    <script src="../shared/notice_attachments_v3.js?v=cf-bf225afb6f597564459d0498d11f4e0f" integrity="sha384-gVtGPXvpq8yNUeODHsetg3sxHLHgF7UukicSPL0iEUKOq+EFFpeGuB1/nTE9876W" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="./MinutesService_v1069_workspace.js?v=cf-e79f0e6e435cd7052778b4aef408467c" integrity="sha384-nCCRbpqJw/2HjV3574yUbVIwdXbdJJovIaJ3EpczZJPOb6qxjcOJgH9qCVtWNxbe" crossorigin="anonymous">
     <script type="module">
         import { MinutesService } from './MinutesService_v1069_workspace.js?v=cf-e79f0e6e435cd7052778b4aef408467c';
@@ -953,14 +954,14 @@
             if (error && !isDetailPermissionError(error)) throw error;
             const info = data || {};
             const path = error ? '' : String(info.seal_url || '').trim();
-            if (!path || /^https:\/\//i.test(path)) return { info, sealUrl: path };
-            const { data: seal, error: sealError } = await MinutesService.createSignedUrl('attachments', path, 3600);
+            let sealUrl='',sealError;
+            try{sealUrl=await CoopPrivateFiles.seal(supabase,path,signal);}catch(e){sealError=e;}
             signal.throwIfAborted();
             // A public reader may see the notice but not the stored seal. Keep that existing fallback.
             if (sealError && !isDetailPermissionError(sealError) &&
                 Number(sealError.status ?? sealError.statusCode) !== 404 &&
                 !/object not found/i.test(String(sealError.message || ''))) throw sealError;
-            return { info, sealUrl: sealError ? '' : seal?.signedUrl || '' };
+            return { info, sealUrl };
         }
 
         function buildNoticeTemplateHtml(doc, { info, sealUrl }) {
@@ -979,7 +980,7 @@
                 ? `이사장 ${chairman}`
                 : chairman;
             const dateLabel = formatNoticeDateLabel(doc?.published_at || doc?.created_at);
-            const sealSafe = safeUrl(sealUrl);
+            const sealSafe = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(sealUrl)?sealUrl:safeUrl(sealUrl);
             const sealHtml = sealSafe
                 ? `<img src="${sealSafe}" alt="seal" style="width:70px; height:70px; object-fit:contain; margin-left:6px; vertical-align:middle;">`
                 : '';
@@ -1080,16 +1081,7 @@
             if (/^https?:\/\//i.test(trimmed)) {
                 const parsed = parseStorageUrl(trimmed);
                 if (parsed) {
-                    if(readObject)return readObject(parsed.bucket,decodeURIComponent(parsed.path));
-                    const downloadName = getAttachmentDownloadNameFromReference(trimmed);
-                    const opts = downloadName ? { download: downloadName } : undefined;
-                    const { data, error } = await supabase.storage.from(parsed.bucket).createSignedUrl(parsed.path, 3600, opts);
-                    if (!error && data?.signedUrl) return data.signedUrl;
-                    if(strict)return null;
-                    if (parsed.bucket !== 'attachments') {
-                        const fallback = await supabase.storage.from('attachments').createSignedUrl(parsed.path, 3600, opts);
-                        if (!fallback.error && fallback.data?.signedUrl) return fallback.data.signedUrl;
-                    }
+                    return readObject(parsed.bucket,decodeURIComponent(parsed.path));
                 }
                 return trimmed;
             }
@@ -1097,9 +1089,6 @@
             const cleaned = trimmed.replace(/^\/+/, '');
             const parts = cleaned.split('?');
             const pathPart = parts[0] || '';
-            const sp = new URLSearchParams(parts[1] || '');
-            const downloadName = normalizeAttachmentFileName(sp.get('display_name') || sp.get('download') || '');
-            const opts = downloadName ? { download: downloadName } : undefined;
 
             // Support both:
             // - "attachments/minutes/..." style references
@@ -1109,19 +1098,10 @@
             const bucket = (m && knownBuckets.has(m[1])) ? m[1] : 'attachments';
             const objectPath = (m && knownBuckets.has(m[1])) ? m[2] : pathPart;
 
-            if(readObject)return readObject(bucket,objectPath);
-            const primary = await supabase.storage.from(bucket).createSignedUrl(objectPath, 3600, opts);
-            if (!primary.error && primary.data?.signedUrl) return primary.data.signedUrl;
-            if(strict)return null;
-            if (bucket !== 'attachments') {
-                const fallback = await supabase.storage.from('attachments').createSignedUrl(objectPath, 3600, opts);
-                if (!fallback.error && fallback.data?.signedUrl) return fallback.data.signedUrl;
-            }
-            return trimmed;
+            return readObject(bucket,objectPath);
         }
 
-        const resolveDocumentAttachment=(ref,strict=false)=>window.NoticeAttachments.isPrivate(ref)
-            ?window.NoticeAttachments.resolve(supabase,ref):resolveAttachmentUrl(ref,strict);
+
         const isPdfReference=(ref,name)=>/\.pdf(?:[?#]|$)/i.test(normalizeAttachmentFileName(ref))||/\.pdf$/i.test(name);
 
         async function renderAttachments(doc, notice = false) {
@@ -1149,7 +1129,7 @@
             // For minutes and call notices use the reader's current Storage access, not a shareable
             // signed URL. External links and other document types retain their own access rules.
             const resolve=async(ref,signal)=>{
-                if(notice)return resolveDocumentAttachment(ref);
+
                 const read=async(bucket,path)=>{
                     signal?.throwIfAborted();
                     const data=await MeetingLiveFiles.read(supabase,bucket,path,signal);
@@ -1202,7 +1182,11 @@
                             const reader=await window.ERPReadDeadline.run(signal=>boardReader(signal),{signal:controller.signal,timeoutMs:DOCUMENT_PDF_DEADLINE_MS});
                             if(!owns())return;
                             stop=reader.mountDocumentPdf(host,{filename:name,current:owns,expiresAt,
-                                authorizeExport:minute?({signal})=>allowed(signal):undefined,
+                                        authorizeExport:minute?({signal})=>allowed(signal):window.NoticeAttachments.isPrivate(url)?async({signal})=>{
+                                            const ref=window.NoticeAttachments.parse(url);
+                                            try{await CoopPrivateFiles.info(supabase,ref.bucket,ref.path,signal);return current();}
+                                            catch{return false;}
+                                        }:undefined,
                                 loadPdf:async({signal})=>{
                                 if(minute&&!await allowed(signal))throw Error('ATTACHMENT_DENIED');
                                 signal.throwIfAborted();
@@ -1221,7 +1205,7 @@
                     fold.addEventListener('toggle',()=>{clear();if(fold.open&&current())void display();});
                     return;
                 }
-                if(!notice){
+                if(!notice||window.NoticeAttachments.isPrivate(url)){
                     const open=document.createElement('button'),error=document.createElement('span');
                     open.type='button';open.textContent=name+' · 열기';error.setAttribute('role','alert');
                     open.onclick=async()=>{

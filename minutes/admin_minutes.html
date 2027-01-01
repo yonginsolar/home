@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.134
+Version: v1.2.135
 Change: 총회 자료 배포·공개 범위·교체 시 열린 열람창의 판본 재확인.
 Change: 총회 자료 PDF 정정본 교체와 이전 판 보존.
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
@@ -9,6 +9,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
 -->
 <html lang="ko">
 <head>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
 <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
 <script>window.__COOP_ROUTE_APP__ = 'erp';</script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -2073,7 +2074,6 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         let noticeAttachMap = {};
         let noticeChannelMap = {};
         let noticeCompanyInfo = null;
-        let noticeSealUrl = null;
 
         let minutesCache = new Map();
         let pendingAttachTarget = null;
@@ -4080,10 +4080,9 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         }
 
         async function loadNoticeSealUrl() {
-            if (noticeSealUrl !== null) return noticeSealUrl || '';
-            const sealUrl = await MinutesService.getOfficialSealUrl();
-            noticeSealUrl = sealUrl || '';
-            return noticeSealUrl;
+            const info = await loadNoticeCompanyInfo();
+            try { return await CoopPrivateFiles.seal(supabase,info.seal_url); }
+            catch { return ''; }
         }
 
         function parseNoticeContent(content) {
@@ -5291,7 +5290,10 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     if (!matchesNoticeOutput(item,id)) throw Error('공문을 확인하지 못했습니다.');
                     const {approval,notice} = item;
                     const title = notice?.title || approval.title || '공문';
-                    const templates = window.CoopMinutesPrintTemplates.create({allOfficials,MinutesService});
+                    const templates = window.CoopMinutesPrintTemplates.create({allOfficials,MinutesService:{...MinutesService,
+                        getCompanyInfo: async()=>({data:await loadNoticeCompanyInfo()}),
+                        getOfficialSealUrl: loadNoticeSealUrl
+                    }});
                     const html = await templates.notice(approval,notice || null,OfficialNotice.filename(approval.doc_no,title));
                     signal.throwIfAborted();
                     if (!noticePrintCurrent(work)) return;

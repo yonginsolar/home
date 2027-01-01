@@ -2,7 +2,7 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.237
+Version: v1.0.238
 Change: 2026-12-28 - 같은 홈페이지의 전체 주소로 지정한 기본 가입 링크에도 조합별 가입 화면 적용.
 Change: 2026-12-23 - 조합별 가입 경로 확인 후 가입 버튼 활성화.
 Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
@@ -6428,10 +6428,11 @@ function loadHomeNoticeAssets() {
             });
         };
         homeNoticeAssets = Promise.allSettled([
-            load('/shared/notice_attachments_v2.js?v=cf-0672ca5963c988adfa19e3ac8482633c',
-                'sha384-p0YkqwLCd+mUrwFSXMrDXqqIyf/Se8VgE3Eh9TGQxcMWjnGUomkFRUvXSHOnHT2D', () => !!window.NoticeAttachments),
-            load('/notice_modal.js?v=cf-08b0fce5f533bd45176cae3adeb57ca4',
-                'sha384-X8Wf9aF86/5oxWTYM7rMjRpFXbioj0M50xks6lvL/XswJGoq32rOfgnw4YLW7u4D', () => !!window.NoticeModal)
+            load('/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1', 'sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa', () => !!window.CoopPrivateFiles),
+            load('/shared/notice_attachments_v3.js?v=cf-bf225afb6f597564459d0498d11f4e0f',
+                'sha384-gVtGPXvpq8yNUeODHsetg3sxHLHgF7UukicSPL0iEUKOq+EFFpeGuB1/nTE9876W', () => !!window.NoticeAttachments),
+            load('/notice_modal_v3_live.js?v=cf-7f7404f4b53f4337d8d677bd1c02b48e',
+                'sha384-SINiUfL0jaonJhH97Mw/SKtANFvOwrQ/KRc/LhIaUH5Ep/pHS8HHn16wQgPKDx8u', () => !!window.NoticeModal)
         ]).then(results => {
             if (results.some(result => result.status === 'rejected')) throw Error('HOME_NOTICE_ASSET');
         }).finally(() => { homeNoticeAssets = null; });

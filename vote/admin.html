@@ -1,14 +1,15 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.72
+Version: v1.0.73
 Change: 2026-12-27 - 선거인·후보자 검색 결과와 선택 대상을 현재 검색어에 맞춰 관리.
 -->
 <html lang="ko" data-election-ui="admin" data-election-role="admin">
 <head>
     <meta charset="UTF-8">
     <link rel="modulepreload" href="./AdminService.js?v=20261213-views" integrity="sha384-d83B+vStFgyvODoa4b4Hi/rt4U5m+fTjWYEnCZSqXjvwFVSRgTH0n3R+IBEcKeEC" crossorigin="anonymous">
-  <script>window.__COOP_ROUTE_APP__='erp';</script>
+  <script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script>window.__COOP_ROUTE_APP__='erp';</script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
@@ -1421,24 +1422,12 @@ function safeUrl(value) {
             .select('value').eq('coop_id', currentCoopId).eq('key', 'election_seal_url').maybeSingle();
         const configuredPath = String(configured?.value || '').trim();
         if (configuredPath) {
-            if (/^https:\/\//i.test(configuredPath)) return configuredPath;
-            const { data, error } = await supabase.storage.from('attachments').createSignedUrl(configuredPath, 3600);
-            return error ? '' : (data?.signedUrl || '');
+            try { return await CoopPrivateFiles.seal(supabase,configuredPath); } catch { return ''; }
         }
         const { data: coop } = await supabase.from('coops').select('coop_code').eq('id', currentCoopId).maybeSingle();
         if (coop?.coop_code !== 'yongin-modu-sunlight') return ELECTION_NOTICE_SEAL_FALLBACK_URL;
-        try {
-            const { data, error } = await supabase
-                .storage
-                .from('attachments')
-                .createSignedUrl('ec_seal.png', 60 * 60 * 24 * 14);
-            if (!error && data?.signedUrl) return data.signedUrl;
-        } catch (e) {}
-        try {
-            const { data } = supabase.storage.from('attachments').getPublicUrl('ec_seal.png');
-            if (data?.publicUrl) return data.publicUrl;
-        } catch (e) {}
-        return ELECTION_NOTICE_SEAL_FALLBACK_URL;
+        try { return await CoopPrivateFiles.seal(supabase,'ec_seal.png'); }
+        catch { return ELECTION_NOTICE_SEAL_FALLBACK_URL; }
     }
 
     function buildElectedNoticeHtml(rows, sealUrl, options = {}) {
@@ -1451,7 +1440,7 @@ function safeUrl(value) {
         const safeNoticeDate = escapeHtml(noticeDate);
         const safeOpeningText = escapeHtml(openingText);
         const signLine = safeSealSrc
-            ? `<span class="sign-text">${committeeText}<span class="sign-mark"><img class="seal" src="${safeSealSrc}" alt="선거관리위원장 인장" onerror="this.style.display='none'"><span class="sign-mark-text">(인)</span></span></span>`
+            ? `<span class="sign-text">${committeeText}<span class="sign-mark"><img class="seal"${safeSealSrc==='current-seal'?'':' src="'+safeSealSrc+'"'} alt="선거관리위원장 인장" onerror="this.style.display='none'"><span class="sign-mark-text">(인)</span></span></span>`
             : `<span class="sign-text">${committeeText}<span class="sign-mark"><span class="sign-mark-text">(인)</span></span></span>`;
 
         const normalizedRows = Array.isArray(rows) ? rows : [];
@@ -1799,7 +1788,8 @@ function safeUrl(value) {
         if (!preview.rows.length) throw new Error('당선자 목록이 없어 공고문을 게시할 수 없습니다.');
         if (electionId !== currentElectionId) throw new Error('선택한 선거가 바뀌었습니다.');
         if (globalThis.ExpoRuntimeBridge) return createDemoElectedNoticeSnapshot(preview);
-        const sealUrl = await resolveElectionNoticeSealUrl();
+        // Only store the seal slot: each notice reader resolves the current seal with its own session.
+        const sealUrl = (await resolveElectionNoticeSealUrl()) ? 'current-seal' : '';
 
         for (let attempt = 1; attempt <= ELECTED_NOTICE_MAX_DOCNO_RETRY; attempt++) {
             const docNo = await generateElectedNoticeDocNo();
@@ -3787,33 +3777,14 @@ window.addVoterToElection = async (memberNo, memberName, memberUuid) => {
             let photoSrc = DEFAULT_PROFILE_IMG; 
             
             if (c.photo_url) {
-                if (c.photo_url.startsWith('http')) {
-                    photoSrc = safeUrl(c.photo_url) || DEFAULT_PROFILE_IMG;
-                } else {
-                    const { data: photoData } = supabase.storage.from('candidates').getPublicUrl(c.photo_url);
-                    if (photoData?.publicUrl) photoSrc = safeUrl(photoData.publicUrl) || DEFAULT_PROFILE_IMG;
-                }
+                try { photoSrc = await CoopPrivateFiles.candidate(supabase,c.photo_url,true) || DEFAULT_PROFILE_IMG; }
+                catch { photoSrc=DEFAULT_PROFILE_IMG; }
+                if(!candidateDetailCurrent(context))return;
             }
 
             // (2) 증빙서류 URL 변환
             let proofLink = '<span style="color:#999;">제출된 서류 없음</span>';
-            if (c.proof_url) {
-                let finalProofUrl = '';
-                if (c.proof_url.startsWith('http')) {
-                    finalProofUrl = safeUrl(c.proof_url);
-                } else {
-                    const { data: proofData } = await boundedCandidateRead(()=>supabase
-                        .storage
-                        .from(BUCKET_NAME)
-                        .createSignedUrl(c.proof_url, 3600));
-                    if(!candidateDetailCurrent(context))return;
-                    if (proofData?.signedUrl) finalProofUrl = safeUrl(proofData.signedUrl);
-                }
-
-                if (finalProofUrl) {
-                    proofLink = `<a href="${finalProofUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline">📂 증빙서류</a>`;
-                }
-            }
+            if(c.proof_url) proofLink='<button type="button" data-open-candidate-proof class="btn btn-sm btn-outline">📂 증빙서류</button>';
             // -----------------------------------------------------------
 
             // HTML 구성 (img 태그에 onerror 추가 및 배경색 스타일 추가)
@@ -3891,7 +3862,24 @@ window.addVoterToElection = async (memberNo, memberName, memberUuid) => {
                     </div>
                 ` : ''}
             `;
-
+            const proof=body.querySelector('[data-open-candidate-proof]');
+            if(proof)proof.onclick=async()=>{
+                if(proof.disabled||!candidateDetailCurrent(context))return;
+                let tab;
+                try{
+                    const ref=CoopPrivateFiles.locate(c.proof_url,BUCKET_NAME);
+                    if(ref.external){window.open(ref.external,'_blank','noopener,noreferrer');return;}
+                    proof.disabled=true;
+                    tab=CoopPrivateFiles.reserve();
+                    if(!tab)throw Error('POPUP');
+                    const blob=await boundedCandidateRead(()=>CoopPrivateFiles.read(supabase,BUCKET_NAME,ref.path));
+                    if(!proof.isConnected||!candidateDetailCurrent(context))return CoopPrivateFiles.cancel(tab);
+                    CoopPrivateFiles.show(tab,blob,ref.path.split('/').pop());
+                }catch(_){
+                    CoopPrivateFiles.cancel(tab);
+                    if(proof.isConnected&&candidateDetailCurrent(context))showAlert('증빙서류를 열 수 없습니다. 다시 확인해 주세요.');
+                }finally{proof.disabled=false;}
+            };
             // 하단 버튼 구성 (상태에 따라 다르게)
             const safeCandidateIdJs = escapeJsString(c.id || '');
             if (c.status === 'PENDING') {

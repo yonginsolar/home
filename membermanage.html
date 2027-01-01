@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.368
+Version: v1.0.369
 Change: 2026-12-31 - 본인 환급계좌 저장 후 감자·탈퇴 신청 복귀.
 Change: 2026-12-30 - 자유게시판 소개 동의·철회 및 확인창 초점, 긴 글과 비교 기호 표시 복구.
 Change: 2026-12-30 - 로그인 방법 관리 재진입 후 인증코드 받기 버튼 복원 및 해제 확인 시 이전 입력란 정리.
@@ -42,7 +42,8 @@ Change: 2026-12-22 - 소셜 계정 연결 시 인증 화면 중복 이동 방지
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script defer src="/erp/assets/vendor/bootstrap-5.3.2-bundle.82f64f62bb03.js?v=cf-1310bdaeb8efb28a1e39c0cc72623c8a" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
 <script defer src="/shared/portal_login_footer_v1.js?v=cf-09ac335b21d2eb40975d3f04e3aef9a8" integrity="sha384-2gXmqLU6f1rzJYVSNPwPDjdryoXYY9KrbGaM1POhA0rg6Zzr7ttH/L34HK418QQl" crossorigin="anonymous"></script>
 <script defer src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script defer src="/shared/portal_login_ready_v3.js?v=cf-20bd902b62807d051263fc0a1de945cb" integrity="sha384-KdHu+xUFqqjFdYxb5dEfT3btosHHF/LVnkkKSs9MpfAvxkX/Rx8N7AwMLwaBstjg" crossorigin="anonymous"></script>
@@ -9493,35 +9494,11 @@ meta.classList.add('hidden');
 async function getParticipationSignedUrl(storagePath) {
 const safePath = String(storagePath || '').trim();
 if (!safePath) throw new Error('첨부파일 경로가 없습니다.');
-const now = Date.now();
-const cached = participationSignedUrlCache.get(safePath);
-if (cached && cached.expiresAt > now) return cached.request;
-// Fixed TTL, insertion order. Never evict a pending read to make room.
-for (const [key, item] of participationSignedUrlCache) {
-  if (item.expiresAt > now) break;
-  participationSignedUrlCache.delete(key);
-}
-const entry = { pending:true, expiresAt:now + 8 * 60 * 1000 };
-const request = ERPReadDeadline.run(() => _supabase.storage.from(PARTICIPATION_FILES_BUCKET).createSignedUrl(safePath, 600),
-    {signal:participationReads?.signal})
-.then(function(result) {
-if (result.error || !result.data?.signedUrl) throw result.error || new Error('첨부파일 주소를 만들지 못했습니다.');
-    entry.pending = false;
-    if (participationSignedUrlCache.get(safePath) === entry && participationSignedUrlCache.size > 256) {
-      for (const [key, item] of participationSignedUrlCache) {
-        if (!item.pending) participationSignedUrlCache.delete(key);
-        if (participationSignedUrlCache.size <= 256) break;
-      }
-    }
-    return result.data.signedUrl;
-})
-.catch(function(error) {
-if (participationSignedUrlCache.get(safePath)?.request === request) participationSignedUrlCache.delete(safePath);
-throw error;
-});
-entry.request = request;
-participationSignedUrlCache.set(safePath, entry);
-return request;
+    const inflight=participationSignedUrlCache.get(safePath);
+    if(inflight)return inflight;
+    const request=ERPReadDeadline.run(signal=>CoopPrivateFiles.imageData(_supabase,PARTICIPATION_FILES_BUCKET,safePath,signal));
+    participationSignedUrlCache.set(safePath,request);
+    try{return await request;}finally{if(participationSignedUrlCache.get(safePath)===request)participationSignedUrlCache.delete(safePath);}
 } // End of getParticipationSignedUrl
 
 async function loadMemberLinkedHumanitiesResources(memberUuid, signal) {
@@ -10251,11 +10228,11 @@ const controller = new AbortController();
 participationAttachments.set(safePath,controller);
 button.setAttribute('aria-busy','true');
 try {
-const {data,error} = await ERPReadDeadline.run(signal =>
-    _supabase.storage.from(PARTICIPATION_FILES_BUCKET).download(safePath,undefined,{signal,cache:'no-store'}),
+const data = await ERPReadDeadline.run(signal =>
+    CoopPrivateFiles.read(_supabase,PARTICIPATION_FILES_BUCKET,safePath,signal),
     {signal:controller.signal,timeoutMs:120000});
 if (controller.signal.aborted) return;
-if (error || !data?.size) throw error || new Error('EMPTY_MATERIAL');
+if (!data?.size) throw new Error('EMPTY_MATERIAL');
 const a=document.createElement('a');
 a.download=(button.dataset.participationFilename || safePath.split('/').pop()).replace(/[/\\\x00-\x1f\x7f]/g,'_');
 const url=URL.createObjectURL(data);
@@ -10316,8 +10293,7 @@ if (signal.aborted) throw new DOMException('조회가 중단됐습니다.', 'Abo
 if(forceRefresh)participationSignedUrlCache.delete(displayPath);
 return getParticipationSignedUrl(displayPath);
 }
-const existingUrl = String(item?.signedUrl || '').trim();
-if (existingUrl.startsWith('data:')) return existingUrl;
+    if(!item.storagePath&&item.signedUrl?.startsWith("data:"))return item.signedUrl;
 const displayPath=CoopParticipationImages.path(item.storagePath);
 if (forceRefresh) participationSignedUrlCache.delete(displayPath);
 const signedUrl = await getParticipationSignedUrl(displayPath);
@@ -10404,11 +10380,10 @@ async function openParticipationPhotoOriginal() {
         let url;
         if (external) url = CoopDisplayImages.original(external) || external;
         else {
-            participationSignedUrlCache.delete(item.storagePath);
-            url = await getParticipationSignedUrl(item.storagePath);
+        url=await CoopPrivateFiles.image(_supabase,PARTICIPATION_FILES_BUCKET,item.storagePath);
         }
         if (current() && !popup.closed && popup.location.href === 'about:blank') {
-            popup.location.replace(url);
+        if(external)popup.location.replace(url);else CoopPrivateFiles.show(popup,url,item.storagePath.split('/').pop());
             participationPendingOriginal = null;
         }
     } catch (_) {

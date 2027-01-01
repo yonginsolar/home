@@ -1,10 +1,11 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.20 | 교육 초안 복구 시 원본 수정 기준 유지 및 양식·교안 선택 상태 동기화 -->
+<!-- Version: v1.6.21 | 교육 초안 복구 시 원본 수정 기준 유지 및 양식·교안 선택 상태 동기화 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
-<script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
+<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+    <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <script src="/shared/coop_dialog.js?v=20261112-caret-1" integrity="sha384-dtSAC1/LrXrXqO9RVxDSzlj1VBHozxdBNK/3cNkJhkB2M2iA/zbF2Z+M2J4oyHGN" crossorigin="anonymous"></script>
   <script src="/shared/workflow_help_v2.js" integrity="sha384-Zq6yR78vZ86+q7Zqb0ucxWAAqAk3ClKzI40FWD5VVaW9lZax45Ztw0lrREFNqeyQ" crossorigin="anonymous" defer></script>
@@ -26,7 +27,7 @@
 <script src="/shared/checked_upload.js?v=20261004-1"></script>
 <script src="/shared/public_image_index.js?v=20261012-1"></script>
 <script src="/shared/image_display_v5.js?v=cf-9fbcb2df9f07d0fac690710ecf688e67" integrity="sha384-e3EpSPkmiurhBfVbrgI7vfGqXgpW1UQ4D4znAlwlOKWx8Zs5KZyQQwlRdC2iIKOh" crossorigin="anonymous"></script>
-  <script src="/shared/participation_image_display_v1_1.js?v=cf-14730af49b23f497369e1acf77fa518e" integrity="sha384-oFy6fHgeOHFMn3L0V6HP4v6t4X2upnvPn2zAcwD/+J7Kr66ENLzKPsGnKhZ/LpbA" crossorigin="anonymous"></script>
+  <script src="/shared/participation_image_display_v1_2.js?v=cf-447dc7a31e5e8d551d3287ddbb8484a1" integrity="sha384-87aip71IPAPpW7ugn2+oUcKM6Qock5Ln6eUpSXW4U1YdvQS7M3Gv8Bc0MX5f/tG6" crossorigin="anonymous"></script>
 
   <script>
     window.__COOP_ROUTE_APP__ = 'erp';
@@ -4275,34 +4276,11 @@ async function showInstructorRegistry(options) {
     async function getSignedFileUrl(path) {
       const safePath = String(path || '').trim();
       if (!safePath) throw new Error('첨부파일 경로가 없습니다.');
-      const now = Date.now();
-      const cached = signedFileUrlCache.get(safePath);
-      if (cached && cached.expiresAt > now) return cached.request;
-      // Fixed TTL, insertion order. Never evict a pending read to make room.
-      for (const [key, item] of signedFileUrlCache) {
-        if (item.expiresAt > now) break;
-        signedFileUrlCache.delete(key);
-      }
-      const entry = { pending:true, expiresAt:now + 8 * 60 * 1000 };
-      const request = window.ERPReadDeadline.run(() => _supabase.storage.from(PARTICIPATION_BUCKET).createSignedUrl(safePath, 600))
-        .then(function(result) {
-          if (result.error || !result.data?.signedUrl) throw result.error || new Error('첨부파일 주소를 만들지 못했습니다.');
-          entry.pending = false;
-          if (signedFileUrlCache.get(safePath) === entry && signedFileUrlCache.size > 256) {
-            for (const [key, item] of signedFileUrlCache) {
-              if (!item.pending) signedFileUrlCache.delete(key);
-              if (signedFileUrlCache.size <= 256) break;
-            }
-          }
-          return result.data.signedUrl;
-        })
-        .catch(function(error) {
-          if (signedFileUrlCache.get(safePath)?.request === request) signedFileUrlCache.delete(safePath);
-          throw error;
-        });
-      entry.request = request;
-      signedFileUrlCache.set(safePath, entry);
-      return request;
+    const inflight=signedFileUrlCache.get(safePath);
+    if(inflight)return inflight;
+    const request=ERPReadDeadline.run(signal=>CoopPrivateFiles.imageData(_supabase,PARTICIPATION_BUCKET,safePath,signal));
+    signedFileUrlCache.set(safePath,request);
+    try{return await request;}finally{if(signedFileUrlCache.get(safePath)===request)signedFileUrlCache.delete(safePath);}
     } // End of getSignedFileUrl
 
     async function openStoredFile(path,button) {
@@ -4331,15 +4309,9 @@ async function showInstructorRegistry(options) {
       const current=()=>storedAttachmentRead===request&&valid();
       let opened=false;
       try {
-        const {data,error}=await runParticipationRead(()=>_supabase.storage.from(PARTICIPATION_BUCKET)
-          .createSignedUrl(safePath,600),request);
+        const file=await runParticipationRead(signal=>CoopPrivateFiles.read(_supabase,PARTICIPATION_BUCKET,safePath,signal),request);
         if(!current()||popup.closed)return;
-        if(error||!data?.signedUrl)throw error||new Error();
-        const url=new URL(data.signedUrl);
-        if(url.protocol!=='https:'||url.origin!==new URL(SUPABASE_URL).origin||url.username||url.password||url.hash
-          ||decodeURIComponent(url.pathname)!=='/storage/v1/object/sign/'+PARTICIPATION_BUCKET+'/'+safePath
-          ||!url.searchParams.get('token'))throw new Error();
-        popup.location.replace(url.href);
+        CoopPrivateFiles.show(popup,file,form.currentFiles.find(f=>f.storage_path===safePath)?.original_name||safePath.split('/').pop());
         opened=true;
       } catch (error) {
         if(current()&&!popup.closed)showAlert('storedAttachmentStatus',
@@ -4388,10 +4360,9 @@ async function showInstructorRegistry(options) {
       this.disabled=true;
       try{
         const external=safeHumanitiesResourceUrl(row.external_url||'');
-        if(!external)signedFileUrlCache.delete(row.storage_path);
-        const url=external?(CoopDisplayImages.original(external)||external):await getSignedFileUrl(row.storage_path);
+        const original=external?(CoopDisplayImages.original(external)||external):await CoopPrivateFiles.image(_supabase,PARTICIPATION_BUCKET,row.storage_path);
         if(version!==lightboxRequestVersion||row!==lightboxStoredPhoto){popup.close();return;}
-        popup.location.replace(url);
+        if(external)popup.location.replace(original);else CoopPrivateFiles.show(popup,original,row.original_name);
       }catch(_){popup.close();if(version===lightboxRequestVersion)showAlert('formAlert','원본 사진을 열지 못했습니다. 로그인과 열람 권한을 확인해 주세요.');}
       finally{if(version===lightboxRequestVersion)this.disabled=false;}
     });
@@ -4438,11 +4409,9 @@ async function showInstructorRegistry(options) {
           if (name !== PARTICIPATION_BUCKET) throw Error('PHOTO_PATH_INVALID');
           const bucket = _supabase.storage.from(name);
           return {
-            async createSignedUrl(path, seconds) {
+            async info(path) {
               if (owner !== participationReadOwner) throw Error('PHOTO_REQUEST_CANCELLED');
-              if (seconds !== 600) return bucket.createSignedUrl(path, seconds);
-              try { return {data:{signedUrl:await getSignedFileUrl(path)}}; }
-              catch (error) { return {error}; }
+              return window.ERPReadDeadline.run(()=>bucket.info(path));
             },
             download: path => window.ERPReadDeadline.run(() => bucket.download(path)),
             upload: (...args) => bucket.upload(...args)
