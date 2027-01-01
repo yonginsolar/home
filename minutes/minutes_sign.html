@@ -1982,7 +1982,10 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             setDetailModePill(false);
             btn.disabled = true;
             btn.innerText = '서명하기';
-            if (cancelBtn) cancelBtn.style.display = 'none';
+            if (cancelBtn) {
+                cancelBtn.style.display = 'none';
+                delete cancelBtn.dataset.signatureId;
+            }
             if (editAuditBtn) editAuditBtn.style.display = 'none';
             if (saveAuditBtn) saveAuditBtn.style.display = 'none';
             if (cancelAuditBtn) cancelAuditBtn.style.display = 'none';
@@ -2042,7 +2045,10 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
                 btn.style.display = 'none';
                 setDetailModePill(true, '서명 완료');
                 setSignedReturnActions(doc,true);
-                if (cancelBtn && doc.status === 'OPEN') cancelBtn.style.display = 'inline-flex';
+                if (cancelBtn && doc.status === 'OPEN' && mySignature?.id) {
+                    cancelBtn.dataset.signatureId = mySignature.id;
+                    cancelBtn.style.display = 'inline-flex';
+                }
                 return;
             } else {
                 setSignedReturnActions();
@@ -2418,48 +2424,45 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
         window.cancelSignature = async () => {
             const view = captureMinuteDetail();
             if (!view.minuteId || !minuteDetailCurrent(view) || currentMinuteDoc?.review_only || signatureCancelPending || auditEditing || myOfficialIds.length === 0) return;
+            const displayedId = document.getElementById('btn-cancel-sign').dataset.signatureId;
+            const officialId = Number(myOfficialId), registered = mySealUrl;
+            if (!displayedId || !officialId || currentMinuteDoc.status !== 'OPEN') return;
             signatureCancelPending = view;
             const current = () => minuteDetailCurrent(view);
             try {
                 if (!await showConfirm('이미 서명한 내역을 취소하시겠습니까?') || !current()) return;
-                const [docResult, sigResult] = await Promise.all([
-                    MinutesService.getMinuteById(view.minuteId), MinutesService.listSignaturesByMinuteId(view.minuteId)
-                ]);
-                if (!current()) return;
-                if (docResult.error || sigResult.error) return showToast('문서와 서명 상태를 다시 확인해 주세요.');
-                const doc = docResult.data;
-                if (!doc || String(doc.id) !== String(view.minuteId) || doc.coop_id !== view.coopId || doc.status !== 'OPEN') {
-                    return showToast('문서 상태가 바뀌었습니다. 다시 열어 확인해 주세요.');
-                }
-                const mySig = findMySignatureForDoc(sigResult.data, doc);
-                const officialId = Number(mySig?.official_id || 0);
-                if (!officialId) return showToast('취소할 서명 정보를 찾지 못했습니다.');
+                if (document.getElementById('btn-cancel-sign').dataset.signatureId !== displayedId) return;
                 const external = myOfficialRows.some(row => Number(row?.id || 0) === officialId && row?.is_external_director === true);
-                const { data:deletedRows, error } = await MinutesService.deleteSignature(view.minuteId, officialId, external);
-                if (error || !Array.isArray(deletedRows) || deletedRows.length !== 1) {
-                    if (current()) showToast(error ? '서명 취소 실패: ' + error.message : '서명 취소 결과를 확인하지 못했습니다. 문서를 다시 열어 주세요.');
+                // One locked comparison with the signature the user saw. Never cancel its replacement.
+                const { data:rows, error } = await supabase.rpc('withdraw_displayed_signature_v1', {
+                    p_minute_id:view.minuteId, p_official_id:officialId, p_signature_id:displayedId, p_external:external
+                });
+                if (error || !Array.isArray(rows) || rows.length !== 1) {
+                    if (!current()) return;
+                    showToast(error ? '서명 취소 결과를 확인하지 못했습니다.' : '서명 상태가 바뀌었습니다. 다시 확인해 주세요.');
+                    await refreshAfterSignature(view.minuteId);
                     return;
                 }
+                let kept = false;
                 if (view.authId === myAuthId) {
                     notifySignedTask(view.authId,view.coopId);
                     directListPending=true;
-                    try {
-                        await removeSignaturePreviewFile(view.minuteId, officialId, mySig.id);
-                        const path = String(deletedRows[0]?.signature_url || '').trim();
-                        const file = parseSignatureStorageReference(path);
-                        const prefix = `signatures/${view.minuteId}/${officialId}_`;
-                        const name = file?.path.startsWith(prefix) ? file.path.slice(prefix.length) : '';
-                        if (view.authId === myAuthId && (name === mySig.id + '.png' || /^\d+\.png$/.test(name))) {
-                            await removeSignatureFile(path);
-                        }
-                    } catch (_) {
-                        if (current()) showToast('서명은 취소됐지만 첨부 정리를 확인하지 못했습니다.');
-                    }
+                    const jobs = [], path = rows[0]?.signature_url;
+                    const preview = getSignaturePreviewPath(view.minuteId,officialId,displayedId);
+                    const clean = async (bucket,key) => {
+                        const {data,error} = await supabase.storage.from(bucket).remove([key]);
+                        return !error && Array.isArray(data) && data.some(file => file?.name === key);
+                    };
+                    if (preview && !window.ExpoRuntimeBridge) jobs.push(clean(SIGNATURE_PREVIEW_BUCKET,preview));
+                    const prefix = 'signatures/' + view.minuteId + '/' + officialId + '_';
+                    if (typeof path === 'string' && path !== registered && path.startsWith(prefix)
+                        && /^\d{13}\.png$/.test(path.slice(prefix.length))) jobs.push(clean('attachments',path));
+                    kept = (await Promise.allSettled(jobs)).some(result => result.status !== 'fulfilled' || !result.value);
                 }
                 if (!current()) return;
                 alreadySignedOnce = false;
                 setSignedReturnActions();
-                showToast('서명 취소가 완료되었습니다.');
+                showToast(kept ? '서명은 취소됐습니다. 일부 파일은 사용 중이거나 삭제 여부를 확인하지 못했습니다.' : '서명 취소가 완료되었습니다.');
                 await refreshAfterSignature(view.minuteId);
             } catch (_) {
                 if (current()) showToast('서명 취소 결과를 확인하지 못했습니다. 문서를 다시 열어 주세요.');
