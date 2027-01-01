@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.51
+Version: v1.2.52
                 Change: 제출된 결산자료와 같은 판에만 감사 서명.
 Change: 자료집과 같은 재무제표 및 제출 당시의 예산 대비 실적표.
 Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제목을 목록에도 반영.
@@ -35,6 +35,7 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
     <title>전자서명</title>
     <script>console.log('[Version] v1.2.49 | minutes_sign.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+<script src="/minutes/meeting_live_files_v1.js?v=cf-986a7c83a1164e062e7fb03bea43adc5" integrity="sha384-CgfphJFHCx1Ys4LC7e33w3l05BvvtCr63p/HogZwKBdg/TZDuSTaOWENN+7D8ArY" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
     <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
     <style>
@@ -491,11 +492,11 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
 
     <script src="/erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="./MinutesService.js?v=cf-65656c4201b4a1df61a34d474dcf39f9" integrity="sha384-2AAwGZtFZJ1b84oEWixAjDAb43cPeQF3/W1pCzLXM1FbsYroDJGhaSDm1Zjk931z" crossorigin="anonymous">
-    <link rel="modulepreload" href="./signature_display.js?v=cf-6d9e1c58b4d3816588a99c08c14521bb" integrity="sha384-sewY00iDSOhsRKdoxT5DwO16KphxBJk+Sma59FqEWvZfBmMpPDFGwYIgjFqm4Dae" crossorigin="anonymous">
+    <link rel="modulepreload" href="./signature_display_live_v1.js?v=cf-de99f8a6cd651c355ebf50bb277acf50" integrity="sha384-WeLGbvh85K/xo7UftO1TCjX2Dftp3WhZm90NYp0N/ONc4qhhj7VdOYPjI0x6cIF8" crossorigin="anonymous">
     <script type="module">
         import { MinutesService } from './MinutesService.js?v=cf-65656c4201b4a1df61a34d474dcf39f9';
         import { SIGNATURE_PREVIEW_BUCKET, createSignaturePreviewBlob, getSignaturePreviewPath } from './signature_preview.js?v=1.0.0';
-        import { buildSignatureDisplay } from './signature_display.js?v=cf-6d9e1c58b4d3816588a99c08c14521bb';
+        import { buildSignatureDisplay } from './signature_display_live_v1.js?v=cf-de99f8a6cd651c355ebf50bb277acf50';
         import { createSignatureChoice, signatureSnapshot } from '/minutes/signature_choice_mobile_v1.js?v=cf-a708a7962db5f82fe7ff4c2627caf7ca';
         import { supabase } from '../shared/supabase-client.js';
 
@@ -541,13 +542,6 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             });
         }
 
-        function parseStorageUrl(rawUrl) {
-            if (!rawUrl) return null;
-            const match = String(rawUrl).match(/\/storage\/v1\/object\/(public|sign)\/([^/]+)\/(.+)$/);
-            if (!match) return null;
-            return { bucket: match[2], path: String(match[3] || '').split('?')[0] };
-        }
-
         function normalizeAttachmentFileName(value) {
             let raw = String(value || '').trim();
             if (!raw) return '';
@@ -581,41 +575,7 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             return base;
         }
 
-        async function resolveAttachmentUrl(rawUrl) {
-            if (!rawUrl) return null;
-            const trimmed = String(rawUrl).trim();
-            if (!trimmed) return null;
-
-            if (trimmed.startsWith('http')) {
-                const parsed = parseStorageUrl(trimmed);
-                if (parsed) {
-                    const downloadName = getAttachmentDownloadNameFromReference(trimmed);
-                    const options = downloadName ? { download: downloadName } : undefined;
-                    const { data, error } = await supabase.storage.from(parsed.bucket).createSignedUrl(parsed.path, 3600, options);
-                    if (!error && data?.signedUrl) return data.signedUrl;
-                }
-                return trimmed;
-            }
-
-            const cleaned = trimmed.replace(/^\/+/, '');
-            const parts = cleaned.split('?');
-            const pathPart = parts[0] || '';
-            const searchParams = new URLSearchParams(parts[1] || '');
-            const downloadName = normalizeAttachmentFileName(searchParams.get('display_name') || searchParams.get('download') || '');
-            const options = downloadName ? { download: downloadName } : undefined;
-            const knownBuckets = new Set(['attachments', 'assets', 'contracts', 'candidates', 'candidate_proofs']);
-            const bucketMatch = pathPart.match(/^([^/]+)\/(.+)$/);
-            const bucket = (bucketMatch && knownBuckets.has(bucketMatch[1])) ? bucketMatch[1] : 'attachments';
-            const objectPath = (bucketMatch && knownBuckets.has(bucketMatch[1])) ? bucketMatch[2] : pathPart;
-
-            const primary = await supabase.storage.from(bucket).createSignedUrl(objectPath, 3600, options);
-            if (!primary.error && primary.data?.signedUrl) return primary.data.signedUrl;
-            if (bucket !== 'attachments') {
-                const fallback = await supabase.storage.from('attachments').createSignedUrl(objectPath, 3600, options);
-                if (!fallback.error && fallback.data?.signedUrl) return fallback.data.signedUrl;
-            }
-            return trimmed;
-        }
+        const attachmentReads=new Set(),signFileUrls=new Set();
 
         let myOfficialId = null;
         let myOfficialRows = [];
@@ -690,6 +650,8 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             path:(context,id)=>context.memberPerson?
                 `signatures/${context.minuteId}/${memberSigningId(context)}_${id}.png`:'',
             loadImage: async path => {
+                const ref=parseSignatureStorageReference(path);
+                if(ref)return ERPReadDeadline.run(signal=>MeetingLiveFiles.image(supabase,ref.bucket,ref.path,signal));
                 const url = await resolveSignaturePreviewSource(path);
                 const response = await fetch(url);
                 if (!response.ok) throw new Error('SIGNATURE_IMAGE_UNAVAILABLE');
@@ -873,66 +835,83 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
         }
 
         function clearMinuteAttachments() {
+            for(const controller of attachmentReads)controller.abort();
+            attachmentReads.clear();
+            for(const url of signFileUrls)URL.revokeObjectURL(url);
+            signFileUrls.clear();
             const panel = document.getElementById('attachment-panel');
             const list = document.getElementById('attachment-list');
             if (panel) panel.style.display = 'none';
             list?.replaceChildren();
         }
 
-        async function renderAttachments(doc, current) {
-            const panel = document.getElementById('attachment-panel');
-            const list = document.getElementById('attachment-list');
-            if (!panel || !list) return;
-
-            let urls = [];
-            urls = urls.concat(normalizeUrls(doc?.file_urls));
-            urls = urls.concat(normalizeUrls(doc?.file_links));
-            if (doc?.file_url) urls.push(doc.file_url);
-            urls = uniqueUrls(urls);
-
-            const names = Array.isArray(doc?.file_names) ? doc.file_names : [];
-            if (urls.length === 0) {
-                panel.style.display = 'none';
-                list.innerHTML = '';
-                return;
-            }
-
-            const resolved = [];
-            for (let i = 0; i < urls.length; i += 1) {
-                const resolvedUrl = await resolveAttachmentUrl(urls[i]);
-                if (!current()) return;
-                if (!resolvedUrl) continue;
-                resolved.push({
-                    url: resolvedUrl,
-                    name: getCleanAttachmentDisplayName(names[i]) || getAttachmentDownloadNameFromReference(urls[i]) || `첨부파일 ${i + 1}`
+        async function renderAttachments(doc,current,linked=false) {
+            const panel=document.getElementById('attachment-panel'),list=document.getElementById('attachment-list');
+            if(!panel||!list||!current())return;
+            const references=d=>uniqueUrls([...normalizeUrls(d.file_urls),...normalizeUrls(d.file_links),...(d.file_url?[d.file_url]:[])]);
+            const names=Array.isArray(doc.file_names)?doc.file_names:[];
+            const refs=references(doc);
+            const action=async(ref,index,name,row,open,download)=>{
+                if(!current()||open.disabled||download.disabled)return;
+                const show=row===open;
+                const tab=show?window.open('','_blank'):null;
+                if(show&&!tab)return showToast('팝업을 허용해 주세요.');
+                if(tab)tab.opener=null;
+                const request=new AbortController();
+                attachmentReads.add(request);
+                download.disabled=open.disabled=true;
+                try{
+                    const file=await ERPReadDeadline.run(async signal=>{
+                        const {data:fresh,error}=linked
+                            ?await supabase.rpc('get_minute_link_context',{p_minute_id:doc.id}).abortSignal(signal)
+                            :doc.member_person||myAssignedMemberDocuments.has(doc.id)
+                            ?await memberPortal('sign_read',doc.id).abortSignal(signal)
+                            :await MinutesService.getMinuteById(doc.id,{signal});
+                        if(!current()||error||!fresh||fresh.id!==doc.id||fresh.coop_id!==doc.coop_id||
+                            fresh.doc_type!==doc.doc_type||references(fresh)[index]!==refs[index]||
+                            JSON.stringify(fresh.signer_ids)!==JSON.stringify(doc.signer_ids))throw Error('CHANGED');
+                        return MeetingLiveFiles.read(supabase,ref.bucket,ref.path,signal);
+                    },{signal:request.signal,timeoutMs:30000});
+                    if(!current()||request.signal.aborted||tab?.closed)throw Error('CLOSED');
+                    if(tab&&/^(application\/pdf|image\/(png|jpeg|webp|gif)|text\/plain)(;|$)/i.test(file.type)){
+                        const url=URL.createObjectURL(file);
+                        signFileUrls.add(url);tab.location.replace(url);
+                    }else{
+                        tab?.close();
+                        const ext=ref.path.match(/\.[a-z0-9]{1,8}$/i)?.[0]||'';
+                        MeetingLiveFiles.save(file,ext&&!name.toLowerCase().endsWith(ext.toLowerCase())?name+ext:name);
+                    }
+                }catch(_){
+                    if(!tab?.closed)tab?.close();
+                    if(current())showToast('첨부파일을 열 수 없습니다. 문서와 열람 권한을 다시 확인해 주세요.');
+                }finally{
+                    attachmentReads.delete(request);
+                    if(current())download.disabled=open.disabled=false;
+                }
+            };
+            list.replaceChildren();
+            refs.forEach((raw,i)=>{
+                const ref=MeetingLiveFiles.reference(raw);
+                if(!ref)return;
+                const name=getCleanAttachmentDisplayName(names[i])||getCleanAttachmentDisplayName(getAttachmentDownloadNameFromReference(raw))||'첨부파일 '+(i+1);
+                const item=document.createElement('div');
+                item.className='attachment-item';
+                item.innerHTML='<div><div class="attachment-name"></div><div class="attachment-meta">첨부 '+(i+1)+'</div></div><div class="attachment-actions"></div>';
+                item.querySelector('.attachment-name').textContent=name;
+                const actions=item.lastElementChild;
+                const [open,download]=['열기','다운로드'].map(label=>{
+                    const node=document.createElement(ref.url?'a':'button');
+                    node.className='btn-outline';node.textContent=label;
+                    if(ref.url){
+                        node.href=ref.url;node.rel='noopener noreferrer';node.target='_blank';
+                        if(label==='다운로드')node.download=name;
+                    }else node.type='button';
+                    actions.append(node);return node;
                 });
-            }
-
-            if (!current()) return;
-            if (resolved.length === 0) {
-                panel.style.display = 'none';
-                list.innerHTML = '';
-                return;
-            }
-
-            panel.style.display = 'block';
-            list.innerHTML = resolved.map((item, index) => {
-                const safe = safeUrl(item.url);
-                if (!safe) return '';
-                const displayName = getCleanAttachmentDisplayName(item.name) || `첨부파일 ${index + 1}`;
-                return `
-                    <div class="attachment-item">
-                        <div>
-                            <div class="attachment-name">${escapeHtml(displayName)}</div>
-                            <div class="attachment-meta">첨부 ${index + 1}</div>
-                        </div>
-                        <div class="attachment-actions">
-                            <a class="btn-outline" href="${safe}" target="_blank" rel="noopener noreferrer">열기</a>
-                            <a class="btn-outline" href="${safe}" download>다운로드</a>
-                        </div>
-                    </div>
-                `;
-            }).join('');
+                if(!ref.url)for(const node of [open,download])node.onclick=()=>void action(ref,i,name,node,open,download);
+                list.append(item);
+            });
+            panel.style.display=list.children.length?'block':'none';
         }
 
         function getRoleLabel(off) {
@@ -1872,7 +1851,7 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
                 document.getElementById('audit-edit-help').classList.remove('show');
                 document.getElementById('signatures-panel').style.display = 'none';
                 document.getElementById('signatures-list').replaceChildren();
-                await renderAttachments(doc, current);
+                await renderAttachments(doc, current,!!linkedDoc);
                 if (!current()) return;
 
                 const board=doc.doc_type==='MINUTES'&&doc.requires_sign&&!doc.review_only&&!doc.member_person&&
@@ -1965,8 +1944,10 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
                     result.data || [], async signature => {
                         const path = getSignaturePreviewPath(doc.id, signature.official_id, signature.id);
                         if (!path) return '';
-                        const { data, error } = await MinutesService.createSignedUrl(SIGNATURE_PREVIEW_BUCKET, path, 900);
-                        return error ? '' : safeUrl(data?.signedUrl) || '';
+                        const blob=await ERPReadDeadline.run(signal=>MeetingLiveFiles.image(supabase,SIGNATURE_PREVIEW_BUCKET,path,signal));
+                        if(!stillCurrent())return '';
+                        const url=URL.createObjectURL(blob);signFileUrls.add(url);
+                        return url;
                     });
                 if (!stillCurrent()) return;
                 document.getElementById('detail-content').innerHTML = display.html;
@@ -2158,9 +2139,7 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             if (raw.startsWith('data:image/')) return raw;
             const storageRef = parseSignatureStorageReference(raw);
             if (!storageRef) return safeUrl(raw) || '';
-            const { data, error } = await MinutesService.createSignedUrl(storageRef.bucket, storageRef.path, 900);
-            if (error || !data?.signedUrl) throw new Error(error?.message || '서명 원본을 안전하게 읽지 못했습니다.');
-            return data.signedUrl;
+            return ERPReadDeadline.run(signal=>MeetingLiveFiles.imageData(supabase,storageRef.bucket,storageRef.path,signal));
         }
 
         async function removeSignatureFile(signatureUrl) {

@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.133
+Version: v1.2.134
 Change: 총회 자료 배포·공개 범위·교체 시 열린 열람창의 판본 재확인.
 Change: 총회 자료 PDF 정정본 교체와 이전 판 보존.
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
@@ -1024,6 +1024,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
     </div>
 
     <script src="/erp/erp_runtime_guard.js?v=cf-c0320ac52cf4904f267dc1262c32c8c" integrity="sha384-tp7LlmP9T4kA8Y0T9kj4AiMqRJ/pxHWTzoApncbm6tVIMXi4GUZxuOQX8IJSWLGJ" crossorigin="anonymous"></script>
+<script src="/minutes/meeting_live_files_v1.js?v=cf-986a7c83a1164e062e7fb03bea43adc5" integrity="sha384-CgfphJFHCx1Ys4LC7e33w3l05BvvtCr63p/HogZwKBdg/TZDuSTaOWENN+7D8ArY" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="./MinutesService.js?v=cf-65656c4201b4a1df61a34d474dcf39f9" integrity="sha384-2AAwGZtFZJ1b84oEWixAjDAb43cPeQF3/W1pCzLXM1FbsYroDJGhaSDm1Zjk931z" crossorigin="anonymous">
     <script type="module">
         import { MinutesService } from './MinutesService.js?v=cf-65656c4201b4a1df61a34d474dcf39f9';
@@ -4632,19 +4633,10 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             if (!trimmed) return '';
             if (window.ExpoRuntimeBridge && trimmed === 'expo-demo-confirmation') return '';
 
-            if (trimmed.startsWith('http')) {
-                const parsed = parseStorageUrl(trimmed);
-                if (parsed) {
-                    const { data, error } = await MinutesService.createSignedUrl(parsed.bucket, parsed.path, 3600);
-                    if (!error && data?.signedUrl) return data.signedUrl;
-                }
-                return trimmed;
-            }
-
-            const cleanedPath = trimmed.replace(/^\/+/, '');
-            const { data, error } = await MinutesService.createSignedUrl('attachments', cleanedPath, 3600);
-            if (!error && data?.signedUrl) return data.signedUrl;
-            return '';
+            const ref=MeetingLiveFiles.reference(trimmed);
+            if(!ref)return '';
+            if(ref.url)return safeUrl(ref.url);
+            return boundedMinutesRead(signal=>MeetingLiveFiles.imageData(supabase,ref.bucket,ref.path,signal)).catch(()=>'');
         }
 
         async function signaturePreviewExists(previewPath, bucket) {
@@ -5169,23 +5161,36 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             const item = view.item;
             const refs = resolveNoticeFileUrls(item.approval,item.notice,true) || [];
             const links = [];
-            for (let index = 0; index < refs.length; index++) {
-                signal.throwIfAborted();
-                if (!isNoticePreviewCurrent(view)) return null;
-                const ref = OfficialNotice.attachment(refs[index]);
-                if (!ref) continue;
-                let url = ref.url || '';
-                let name = item.notice?.file_names?.[index] || '첨부파일 ' + (index + 1);
-                if (ref.bucket) {
-                    if (ref.name) name = ref.name;
-                    const {data,error} = await MinutesService.createSignedUrl(ref.bucket,ref.path,900);
-                    if (!error) url = safeUrl(data?.signedUrl);
+            const tasks=[];
+            for(let index=0;index<refs.length;index++){
+                const ref=OfficialNotice.attachment(refs[index]);
+                if(!ref)continue;
+                const name=ref.name||item.notice?.file_names?.[index]||'첨부파일 '+(index+1);
+                if(!ref.bucket){
+                    const href=safeUrl(ref.url);
+                    if(href)links.push('<p><a href="'+escapeHtml(href)+'" target="_blank" rel="noopener noreferrer" download>'+escapeHtml(name)+'</a></p>');
+                    continue;
                 }
-                if (url) links.push('<p><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" download>'
-                    + escapeHtml(name) + '</a></p>');
+                const uid=tasks.length;
+                links.push('<p><button type="button" class="btn btn-gray" data-current-attachment="'+uid+'">'+escapeHtml(name)+'</button></p>');
+                tasks.push(async button=>{
+                    if(!isNoticePreviewCurrent(view)||button.disabled)return;
+                    button.disabled=true;setNoticePreviewStatus();
+                    try{
+                        const blob=await boundedMinutesRead(async owned=>{
+                            const fresh=await readNoticeDetails(view.id);
+                            if(!matchesNoticeOutput(fresh,view.id)||!isNoticePreviewCurrent(view)||
+                                resolveNoticeFileUrls(fresh.approval,fresh.notice,true)?.[index]!==refs[index])throw Error('CHANGED');
+                            return MeetingLiveFiles.read(supabase,ref.bucket,ref.path,owned);
+                        });
+                        if(isNoticePreviewCurrent(view))MeetingLiveFiles.save(blob,name);
+                    }catch(_){
+                        if(isNoticePreviewCurrent(view))setNoticePreviewStatus('첨부파일을 열 수 없습니다. 권한과 파일 상태를 확인해 주세요.');
+                    }finally{button.disabled=false;}
+                });
             }
             if (!links.length) throw Error('첨부파일을 열 수 없습니다. 권한과 파일 상태를 확인해 주세요.');
-            return {html:links.join(''),title:'첨부파일 다운로드'};
+            return {html:links.join(''),title:'첨부파일 다운로드',tasks};
         }
 
         async function readNoticePreview(view) {
@@ -5200,6 +5205,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 if (!result) throw Error('공문 내용을 확인하지 못했습니다.');
                 document.getElementById('previewTitle').textContent = result.title;
                 body.innerHTML = result.html;
+                if(result.tasks)for(const button of body.querySelectorAll('[data-current-attachment]'))
+                    button.onclick=()=>result.tasks[Number(button.dataset.currentAttachment)](button);
                 view.ready = view.kind === 'notice';
                 document.getElementById('noticePreviewPrint').disabled = !view.ready;
                 setNoticePreviewStatus();
@@ -5435,13 +5442,16 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     button.disabled = true;
                     setMinutePreviewStatus();
                     try {
-                        const url = ref.bucket
-                            ? await boundedMinutesRead(async () => {
-                                const { data, error } = await MinutesService.createSignedUrl(ref.bucket, ref.path, 900);
-                                if (error) throw error;
-                                return safeUrl(data?.signedUrl);
-                            }, new AbortController(), ASSEMBLY_MATERIAL_DEADLINE)
-                            : safeUrl(ref.url);
+                        const file=await boundedMinutesRead(async signal=>{
+                            const {data:fresh,error}=await MinutesService.getMinuteById(view.id,{signal});
+                            if(error||!matchesAssemblyMaterial(fresh,view.owner,view.id)||
+                                fresh.file_urls!==minute.file_urls||fresh.visibility!==minute.visibility||
+                                fresh.published_at!==minute.published_at)throw Error('material changed');
+                            if(!ref.bucket)return null;
+                            const pdf=await MeetingLiveFiles.read(supabase,ref.bucket,ref.path,signal);
+                            if(!(await pdf.slice(0,1024).text()).includes('%PDF-'))throw Error('attachment unavailable');
+                            return pdf.slice(0,pdf.size,'application/pdf');
+                        },new AbortController(),ASSEMBLY_MATERIAL_DEADLINE);
                         // Bringing the blank attachment tab forward hides the workspace. Only
                         // that transition may finish this request after the preview was cleared.
                         const handedOff = document.hidden && !window.frameElement?.hidden
@@ -5452,6 +5462,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                             if (!tab.closed) tab.close();
                             return;
                         }
+                        const url=file?URL.createObjectURL(file):safeUrl(ref.url);
+                        if(file)setTimeout(()=>URL.revokeObjectURL(url),60000);
                         if (!url) throw Error('attachment unavailable');
                         tab.location.replace(url);
                     } catch (_) {

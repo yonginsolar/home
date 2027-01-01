@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.114
+			    Version: v1.0.115
                 Change: 총회 자료 공유 링크·포털 재배포와 첨부 판본 동기화.
                 Change: 총회 자료와 의사록·감사보고서의 열람 판본 재확인.
                 Change: Revalidate call notices and board packets on resume, print and attachment access.
@@ -19,8 +19,9 @@
     <link rel="canonical" href="https://www.yonginsolar.kr/minutes/minutes_view">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
     <meta name="description" content="용인모두의햇빛협동조합의 공개 문서와 공문, 의사록을 확인하는 동적 문서함 페이지입니다.">
-    <script>console.log('[Version] v1.0.114 | minutes_view.html');</script>
+    <script>console.log('[Version] v1.0.115 | minutes_view.html');</script>
     <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+<script src="/minutes/meeting_live_files_v1.js?v=cf-986a7c83a1164e062e7fb03bea43adc5" integrity="sha384-CgfphJFHCx1Ys4LC7e33w3l05BvvtCr63p/HogZwKBdg/TZDuSTaOWENN+7D8ArY" crossorigin="anonymous"></script>
     <script src="/shared/coop_routes_v1_1.js?v=cf-eb79e2c411f5d6cc777f3eab68ddc9cb" integrity="sha384-Gr0IJElyBp5yBr0ZzbvkFa/iDUaclVu6tEV5DKbYLE2K5KoKEglSx6U+dXZD1nTu" crossorigin="anonymous"></script>
     <script>
         (() => {
@@ -1148,11 +1149,11 @@
             // For minutes and call notices use the reader's current Storage access, not a shareable
             // signed URL. External links and other document types retain their own access rules.
             const resolve=async(ref,signal)=>{
-                if(!minute)return resolveDocumentAttachment(ref);
+                if(notice)return resolveDocumentAttachment(ref);
                 const read=async(bucket,path)=>{
                     signal?.throwIfAborted();
-                    const {data,error}=await supabase.storage.from(bucket).download(path,{}, {signal,cache:'no-store'});
-                    if(error||!(data instanceof Blob)||!current()||signal?.aborted)throw Error('ATTACHMENT_DENIED');
+                    const data=await MeetingLiveFiles.read(supabase,bucket,path,signal);
+                    if(!(data instanceof Blob)||!current()||signal?.aborted)throw Error('ATTACHMENT_DENIED');
                     return data;
                 };
                 if(!window.NoticeAttachments.isPrivate(ref))return resolveAttachmentUrl(ref,true,read);
@@ -1220,7 +1221,7 @@
                     fold.addEventListener('toggle',()=>{clear();if(fold.open&&current())void display();});
                     return;
                 }
-                if(minute){
+                if(!notice){
                     const open=document.createElement('button'),error=document.createElement('span');
                     open.type='button';open.textContent=name+' · 열기';error.setAttribute('role','alert');
                     open.onclick=async()=>{
@@ -1302,17 +1303,19 @@
 
         function parseStorageUrl(rawUrl) {
             if (!rawUrl) return null;
-            const match = String(rawUrl).match(/\/storage\/v1\/object\/(public|sign)\/([^/]+)\/(.+)$/);
+            const match = String(rawUrl).match(/\/storage\/v1\/object\/(public|sign|authenticated)\/([^/]+)\/(.+)$/);
             if (!match) return null;
             return { bucket: match[2], path: String(match[3] || '').split('?')[0] };
         }
 
-        async function resolveSignaturePreviewUrl(doc, signature, {getSignaturePreviewPath, SIGNATURE_PREVIEW_BUCKET}) {
+        async function resolveSignaturePreviewUrl(doc, signature, {getSignaturePreviewPath, SIGNATURE_PREVIEW_BUCKET},requestVersion,signal) {
             const previewPath = getSignaturePreviewPath(doc?.id, signature?.official_id, signature?.id);
             if (!previewPath) return '';
-            const { data, error } = await MinutesService.createSignedUrl(SIGNATURE_PREVIEW_BUCKET, previewPath, 900);
-            if (error || !data?.signedUrl) return '';
-            return safeUrl(data.signedUrl);
+            const blob=await MeetingLiveFiles.image(supabase,SIGNATURE_PREVIEW_BUCKET,previewPath,signal);
+            if(!detailCurrent(requestVersion)||signal?.aborted)return '';
+            const url=URL.createObjectURL(blob);
+            documentReaderDisposers.add(()=>URL.revokeObjectURL(url));
+            return url;
         }
 
         function getRequiredSignerIds(doc, officials) {
@@ -1341,7 +1344,7 @@
         function signatureModules() {
             if (!signatureModuleTask) {
                 signatureModuleTask = window.ERPReadDeadline.run(deadline => Promise.all([
-                    preloadDocumentModule('./signature_display.js?v=cf-6d9e1c58b4d3816588a99c08c14521bb', 'sha384-sewY00iDSOhsRKdoxT5DwO16KphxBJk+Sma59FqEWvZfBmMpPDFGwYIgjFqm4Dae', deadline),
+                    preloadDocumentModule('./signature_display_live_v1.js?v=cf-de99f8a6cd651c355ebf50bb277acf50', 'sha384-WeLGbvh85K/xo7UftO1TCjX2Dftp3WhZm90NYp0N/ONc4qhhj7VdOYPjI0x6cIF8', deadline),
                     preloadDocumentModule('./signature_preview.js?v=1.0.0', 'sha384-02JqFfI7iHHwzrwrYVbSHr7oZkcEoxagYb3WMBcdqy4YuBLTgppK6tXvPXBRABqS', deadline)
                 ])).catch(error => {
                     signatureModuleTask = null;
@@ -1359,7 +1362,7 @@
             const [{buildSignatureDisplay}, preview] = await signatureModules();
             if (!detailCurrent(requestVersion) || signal?.aborted) return;
             const display = await buildSignatureDisplay(detailContent.innerHTML, required, officials, signatures,
-                sig => window.ERPReadDeadline.run(() => resolveSignaturePreviewUrl(doc, sig, preview), {signal}));
+                sig => window.ERPReadDeadline.run(owned => resolveSignaturePreviewUrl(doc, sig, preview,requestVersion,owned), {signal}));
             if (!detailCurrent(requestVersion) || signal?.aborted) return;
             if (display.injected) detailContent.innerHTML = display.html;
             const cards = display.rows.map(({official:off, signature:sig, previewUrl}) => {
@@ -2634,8 +2637,8 @@
 
         async function loadAssemblyPrintFile(file,signal){
             const address=await resolveAttachmentUrl(file.ref,true,async(bucket,path)=>{
-                const {data,error}=await supabase.storage.from(bucket).download(path,{}, {signal,cache:'no-store'});
-                if(error||!(data instanceof Blob))throw Error('ASSEMBLY_DENIED');
+                const data=await MeetingLiveFiles.read(supabase,bucket,path,signal);
+                if(!(data instanceof Blob))throw Error('ASSEMBLY_DENIED');
                 return data;
             });
             signal.throwIfAborted();
@@ -3047,7 +3050,7 @@
             if(signal?.aborted)throw new DOMException('중단','AbortError');
             if(error?.context?.status===409)throw Object.assign(Error('BOARD_MATERIAL_REVISION_CHANGED'),{code:'BOARD_MATERIAL_REVISION_CHANGED'});
             if([401,403,404].includes(error?.context?.status))throw Object.assign(Error('BOARD_FILE_UNAVAILABLE'),{status:error.context.status});
-            if(error||!(data instanceof Blob)||data.type!=='application/pdf'||!data.size)throw Error('PDF');
+            if(!(data instanceof Blob)||data.type!=='application/pdf'||!data.size)throw Error('PDF');
             return data;
         }
 
