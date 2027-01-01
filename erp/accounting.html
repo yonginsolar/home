@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.304 | 예산 변경 후 집행률·가용 잔액 갱신 -->
+<!-- Version: v1.0.305 | 연말 결산 보고서 · 예산 대비 실적표 별첨 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.304 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.305 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -347,6 +347,14 @@
     .rpt-header-tbl th { background: #f1f3f5; padding: 5px; border: 1px solid #000; text-align: center; width: 15%; }
     .rpt-header-tbl td { padding: 5px; border: 1px solid #000; }
 
+.annual-budget-sheet h3{font-size:1em;font-weight:700;margin:1em 0 .4em}
+.annual-budget-sheet p{font-size:.9em;overflow-wrap:anywhere}
+.annual-budget-scroll{max-width:100%;overflow-x:auto}
+.annual-budget-sheet table.annual-budget-table{border-collapse:collapse;width:100%;table-layout:auto}
+.annual-budget-sheet table.annual-budget-table :is(td,th){border:1px solid #94a3b8;padding:5px;font-size:13px;text-align:right;white-space:nowrap;letter-spacing:-.02em}
+.annual-budget-sheet table.annual-budget-table :is(td,th):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:5em}
+.annual-budget-table tr{break-inside:avoid}
+@media print{.annual-budget-scroll{overflow:visible}.annual-budget-sheet table.annual-budget-table :is(td,th){font-size:8pt;padding:3pt 1.6pt}.annual-budget-table thead{display:table-header-group}}
     .rpt-tbl { width: 100%; border-collapse: collapse; margin-bottom: 20px; border: 1px solid #000; }
     .rpt-tbl th, .rpt-tbl td { border: 1px solid #000; padding: 6px 8px; }
     .rpt-tbl th { background: #f8f9fa; text-align: center; font-weight: bold; }
@@ -12647,6 +12655,7 @@ function loadHistory(options = {}) {
 const accountingFeatureScripts = Object.freeze({
     bank: ['accounting_bank_compare_v1_3.js?v=cf-ae84d38f5a6ab9146fece990f742afc7', 'sha384-CJhO8QqxveiXLPWL/ZF/46RmK8FztBMaMysYUB6calujm3X1YtZ5zwcT4dSRn9JE', () => typeof window.CoopBankCompare?.open === 'function'],
     ledger: ['/erp/accounting_ledger_actions_v1_3.js?v=cf-d66d49684b84583f5f979e694f1613d6', 'sha384-vJvWssLixrQRjhFlvly1jnGVFFokQ3woawc++g7j3Zje03uQmEKTM+sJWJzimvg7', () => typeof window.CoopLedgerActions?.create==='function'],
+    annualBudget: ['/shared/annual_budget_statement_v1.js?v=cf-4b6df052324a81aaf780c9326f40d67b', 'sha384-lBT8IbeV9MsIbBxrw7hmL5lCP39JZOqfTgnygyFe+w+hj+bsWfl7BjM9auhgiO4I', () => window.ERPAnnualBudget?.version === '1.0.0'],
     report: ['accounting_report_save.js?v=cf-b1ce7e714defd6a039e556d253798bff', 'sha384-FkWnGvFIdpaFB4Hw/2QIfpGIzUfcKhOEE7Bswtd6WU2f4A69JCbdgCK2ln+rRp2P', () => window.AccountingReportSave?.version === '1.0.0']
 });
 const accountingFeatureReads = new Map();
@@ -14159,6 +14168,14 @@ async function prepareAccountingClosingReport(source, selection) {
     // Keep voucher identifiers and descriptions out of snapshots, booklets and printing.
     const taxHtml = taxBaseHtml + renderTaxProofSummary(taxAdjust, false);
 
+    const annual = endDate === selYear+'-12-31';
+    let budgetHtml = '';
+    if (annual && source.budget_execution) {
+        await loadAccountingFeature('annualBudget');
+        if (!selection.current()) return;
+        budgetHtml = '<div class="rpt-sec">별첨 · '+selYear+'년 예산 대비 실적표</div>' +
+            window.ERPAnnualBudget.render(source.budget_execution, selYear);
+    }
     const reportHtml = `
         <div class="rpt-title">재무제표 및 조정명세서</div>
         ${headerHtml}
@@ -14167,12 +14184,14 @@ async function prepareAccountingClosingReport(source, selection) {
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#rptPL">손익계산서</button></li>
             <li class="nav-item"><button class="nav-link text-primary fw-bold" data-bs-toggle="tab" data-bs-target="#rptSurplus">📄 이익잉여금</button></li>
             <li class="nav-item"><button class="nav-link text-danger fw-bold" data-bs-toggle="tab" data-bs-target="#rptTax">⚖️ 법인세 조정</button></li>
+            ${budgetHtml ? '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#rptBudget">예산 대비 실적표</button></li>' : ''}
         </ul>
         <div class="tab-content">
             <div class="tab-pane fade show active" id="rptBS">${bsHtml}</div>
             <div class="tab-pane fade" id="rptPL">${plHtml}</div>
             <div class="tab-pane fade" id="rptSurplus">${surplusHtml}</div>
             <div class="tab-pane fade" id="rptTax">${taxBaseHtml}${renderTaxProofSummary(taxAdjust, true)}</div>
+            ${budgetHtml ? '<div class="tab-pane fade" id="rptBudget">'+budgetHtml+'</div>' : ''}
         </div>
     `;
 
@@ -14212,6 +14231,7 @@ async function prepareAccountingClosingReport(source, selection) {
         schema_version: 1,
         source: 'accounting_closing_report',
         source_revision: source.proof.version,
+        ...(annual && Object.hasOwn(source, 'budget_execution') ? {budget_execution:source.budget_execution} : {}),
         deduction_basis: 'paid-v1',
         range_text: rangeText,
         summary: {
@@ -14258,6 +14278,7 @@ async function prepareAccountingClosingReport(source, selection) {
         plHtml,
         surplusHtml,
         taxHtml,
+        budgetHtml,
         reportPayload,
         snapshot: null,
         csvHeaders,
@@ -14267,6 +14288,14 @@ async function prepareAccountingClosingReport(source, selection) {
 }
 
 const CLOSING_REPORT_PRINT_CSS = `
+.annual-budget-sheet h3{font-size:1em;font-weight:700;margin:1em 0 .4em}
+.annual-budget-sheet p{font-size:.9em;overflow-wrap:anywhere}
+.annual-budget-scroll{max-width:100%;overflow-x:auto}
+.annual-budget-sheet table.annual-budget-table{border-collapse:collapse;width:100%;table-layout:auto}
+.annual-budget-sheet table.annual-budget-table :is(td,th){border:1px solid #94a3b8;padding:5px;font-size:13px;text-align:right;white-space:nowrap;letter-spacing:-.02em}
+.annual-budget-sheet table.annual-budget-table :is(td,th):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:5em}
+.annual-budget-table tr{break-inside:avoid}
+@media print{.annual-budget-scroll{overflow:visible}.annual-budget-sheet table.annual-budget-table :is(td,th){font-size:8pt;padding:3pt 1.6pt}.annual-budget-table thead{display:table-header-group}}
 @page{size:A4;margin:18mm 16mm 18mm}
 *{box-sizing:border-box}
 body{padding:0;font-family:'Malgun Gothic',serif;font-size:11pt;line-height:1.55;color:#111}
@@ -14286,7 +14315,7 @@ body{padding:0;font-family:'Malgun Gothic',serif;font-size:11pt;line-height:1.55
 
 function printAllReports() {
     if (!lastReportParts) return showAlert("알림", "먼저 결산 보고서를 생성하세요.");
-    const { headerHtml, bsHtml, plHtml, surplusHtml, taxHtml } = lastReportParts;
+    const { headerHtml, bsHtml, plHtml, surplusHtml, taxHtml, budgetHtml } = lastReportParts;
     const fullHtml = `
         <div class="rpt-title">재무제표 및 조정명세서</div>
         ${headerHtml}
@@ -14300,6 +14329,7 @@ function printAllReports() {
         <div class="page-break"></div>
         <div class="rpt-title">이익잉여금처분계산서</div>
         ${surplusHtml}
+        ${budgetHtml ? '<div class="page-break"></div>'+budgetHtml : ''}
     `;
     printClosingReportWindow(fullHtml);
 }
