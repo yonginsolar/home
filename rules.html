@@ -316,6 +316,36 @@ Change: 2026-12-19 - 공통 이용약관 링크 사용.
         container.replaceChildren(note);
     }
 
+    let rulesCoop='',rulesEpoch=0,needsRead=false,scheduled=false;
+    function clearRules() {
+        ++rulesEpoch;
+        needsRead=true;
+        for (const id of ['articles-container','bylaws-container','accordionArticles','accordionBylaws','articles-version','bylaws-version','bylaws-retry'])
+            document.getElementById(id)?.replaceChildren();
+    }
+    function resumeRules() {
+        if(!rulesCoop||document.hidden||!needsRead||scheduled)return;
+        scheduled=true;
+        queueMicrotask(()=>{
+            scheduled=false;
+            if(document.hidden||!needsRead)return;
+            clearRules();
+            needsRead=false;
+            void loadDocuments('정관','articles',rulesCoop);
+            void loadDocuments('규약','bylaws',rulesCoop);
+        });
+    }
+    function updateRules(){clearRules();resumeRules();}
+    window.addEventListener('blur',()=>{needsRead=true;});
+    window.addEventListener('focus',resumeRules);
+    window.addEventListener('pagehide',clearRules);
+    window.addEventListener('pageshow',e=>{if(e.persisted)resumeRules();});
+    document.addEventListener('visibilitychange',()=>document.hidden?clearRules():resumeRules());
+    try {
+        const changes=new BroadcastChannel('rule-publication');
+        changes.onmessage=updateRules;
+    }catch(_){}
+
     async function startRules() {
         const version = document.getElementById('articles-version');
         version.textContent = '불러오는 중...';
@@ -325,8 +355,8 @@ Change: 2026-12-19 - 공통 이용약관 링크 사용.
             rulesFailure(document.getElementById('articles-container'), '정관·규약', startRules);
             return;
         }
-        void loadDocuments('정관', 'articles', coopId);
-        void loadDocuments('규약', 'bylaws', coopId);
+        rulesCoop=coopId;
+        updateRules();
         void loadRulesFooterSections(coopId);
     }
 
@@ -442,20 +472,24 @@ function toggleSearch(e) {
         const container = document.getElementById(`${typeId}-container`);
         const version = document.getElementById(`${typeId}-version`);
         const archiveBox = document.getElementById(typeId === 'articles' ? 'accordionArticles' : 'accordionBylaws');
+        const epoch=rulesEpoch;
         const scopedBylaws=typeId==='bylaws';
         const bylawsButton=document.getElementById('btn-bylaws');
         if(scopedBylaws)window.CoopPublicBylaws?.setAvailable(bylawsButton,false);
         version.textContent = '불러오는 중...';
         let data;
         try {
-            const base=_supabase.from('site_documents').select('id,title,event_date,version,content,is_current');
+            const base=_supabase.from('site_documents').select('id,title,event_date,version,content,is_current,document_group_id').eq('is_active',true);
             const docs=scopedBylaws ? window.CoopPublicBylaws.restrict(base,coopId)
                 : scopeRulesVisibleTenant(base,coopId).eq('category','doc').ilike('title',`%${keyword}%`);
             const response = await rulesRead(docs.order('event_date', {ascending: false}));
+            if(epoch!==rulesEpoch)return;
             if (response.error || !Array.isArray(response.data)) throw Error('PUBLIC_DOCUMENT_UNAVAILABLE');
-            data = response.data;
+            const latest=response.data.find(doc=>doc.is_current===true);
+            data=latest?[latest,...response.data.filter(doc=>doc.is_current===false&&latest.document_group_id&&doc.document_group_id===latest.document_group_id)]:[];
             if (scopedBylaws) window.CoopPublicBylaws.setAvailable(bylawsButton, data.length > 0);
         } catch (_) {
+            if(epoch!==rulesEpoch)return;
             version.innerText = '';
             archiveBox.replaceChildren();
             rulesFailure(scopedBylaws ? document.getElementById('bylaws-retry') : container,
@@ -464,13 +498,14 @@ function toggleSearch(e) {
         }
 
         if (!data || data.length === 0) {
+            if(scopedBylaws&&rulesTarget==='bylaws')switchRulesTab('bylaws');
             version.innerText = '';
             container.innerHTML = '<div class="text-center py-5 text-muted">등록된 문서가 없습니다.</div>';
             archiveBox.innerHTML = '<div class="text-center text-muted small py-3">지난 개정 이력이 없습니다.</div>';
             return;
         }
 
-        let currentDoc = data.find(d => d.is_current) || data[0];
+        const currentDoc = data[0];
         let pastDocs = data.filter(d => d.id !== currentDoc.id);
 
         if (currentDoc) {

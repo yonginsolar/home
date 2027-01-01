@@ -1,7 +1,7 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.132
+Version: v1.2.133
 Change: 총회 자료 배포·공개 범위·교체 시 열린 열람창의 판본 재확인.
 Change: 총회 자료 PDF 정정본 교체와 이전 판 보존.
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
@@ -1075,10 +1075,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                         const reply=await supabase.rpc('board_minute_visibility',{p_package_id:pid,p_minute_id:m.id,...args}).abortSignal(signal);
                         if(reply.data?.saved&&!reply.error){
                             // Same-origin readers reauthorize; no content or decision travels between tabs.
-                            try{
-                                const channel=new BroadcastChannel('board-minute-publication');
-                                channel.postMessage(m.id);channel.close();
-                            }catch(_){/* Readers also check on resume and export. */}
+                            signalMinuteUpdate(m.id);
                         }
                         return reply;
                     }});
@@ -2567,6 +2564,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                     const result = await MinutesService.updateMinute(view.id,{title,content});
                     if (result.error) throw result.error;
                 }
+                signalMinuteUpdate(view.id);
                 const saved = [title,rawContent];
                 const draft = minuteEditDrafts.get(view.key);
                 if (draft && sameMinuteEdit(draft.baseline,view.baseline)) {
@@ -7392,6 +7390,12 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             });
         }
         // File objects stay in this list owner's memory. Retry the same receipt, never overwrite a PDF.
+        function signalMinuteUpdate(id){
+            if(!id)return;
+            for(const name of ['board-minute-publication','governance-index']){
+                try{const channel=new BroadcastChannel(name);channel.postMessage(id);channel.close();}catch(_){}
+            }
+        }
         function signalAssemblyUpdate(id){
             if(!id)return;
             try{
@@ -8436,6 +8440,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 const row = await readMinuteState(work);
                 if (!work.current() || getMinuteStateAttempt(work.key)?.id !== attempt.id) return;
                 if (minuteStateReached(attempt,row) || attempt.receipt !== 'unknown') {
+                    if(attempt.receipt==='unknown'&&attempt.kind==='publication')signalMinuteUpdate(work.id);
                     settleMinuteStateAttempt(work.key,attempt);
                     minuteStateMessage(work,minuteStateDescription(attempt.kind,row));
                     refreshAfterMinuteState(work);
@@ -8533,6 +8538,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 /^(?:[0-9A-Z]{5}|PGRST[0-9]+)$/.test(result.error?.code || ''))
                 || (result?.status >= 200 && result.status < 300 && !result.error &&
                     (result.data === null || (memberRpc && result.data?.status === 'UNAVAILABLE')));
+            if(directAck&&kind==='publication')signalMinuteUpdate(work.id);
             if (directAck || rejected) {
                 attempt.receipt = directAck ? 'applied' : 'rejected';
                 storeMinuteStateAttempt(work.key,attempt);
@@ -8711,6 +8717,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
 
         function finishMinuteDelete(work,attempt,message,refresh = false) {
             if(refresh&&work.section==='materials')signalAssemblyUpdate(work.id);
+            else if(refresh)signalMinuteUpdate(work.id);
             clearMinuteDeleteAttempt(work.key,attempt);
             minuteDeleteMessage(work,message);
             if (refresh && work.current()) void (work.section === 'materials' ? loadAssemblyMaterials() : loadMinutes());
