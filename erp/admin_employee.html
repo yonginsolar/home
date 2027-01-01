@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.249
+Version: v1.0.250
+Change: 2027-01-01 - 경영 지원 통계의 한국 기준 기안월과 급여 귀속월 구분, 급여 결의 중복 제외·실물결재완료 일반지출 포함.
 Change: 2026-12-31 - 전원 확정 시 급여 회계 반영·미지급 정정 및 지급 상태.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
 Change: 2026-12-27 - 알림 담당 변경 항목만 반영하고 직원별 저장 결과 확인.
@@ -18,7 +19,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.249 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.250 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -1182,10 +1183,11 @@ const formatAdminEmployeeKstDate = (value, fallback = '') => {
     return new Intl.DateTimeFormat('sv-SE', { timeZone: KST_TZ_ADMIN_EMP, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 };
 const employeeWorkEnded = (date, now = new Date()) => !!date && date < formatAdminEmployeeKstDate(now);
+const employeeMonthFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone: KST_TZ_ADMIN_EMP, year: 'numeric', month: '2-digit' });
 const formatAdminEmployeeKstMonth = (value = new Date()) => {
     const d = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(d.getTime())) return '';
-    return new Intl.DateTimeFormat('sv-SE', { timeZone: KST_TZ_ADMIN_EMP, year: 'numeric', month: '2-digit' }).format(d);
+    return employeeMonthFormatter.format(d);
 };
 
 function escapeHtml(value) {
@@ -11205,17 +11207,20 @@ function loadEmployeeStatsDashboard() {
         read:async context => {
             await loadEmployeeWorkflowAsset('chart');
             if (!context.isCurrent()) throw new Error('EMPLOYEE_STATS_STOPPED');
-            const oneYearAgo = new Date(); oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-            const dateStr = oneYearAgo.toISOString();
-            const query = scopeEmployeeTenant(_supabase.from('ref_approval').select('*'))
+            const now = new Date(), thisMonth = formatAdminEmployeeKstMonth(now);
+            // Keep the rolling time window for approvals, but use Korean payroll months for salaries.
+            const kst = new Date(now.getTime() + 9 * 3600000);
+            kst.setUTCFullYear(kst.getUTCFullYear() - 1);
+            const dateStr = new Date(kst.getTime() - 9 * 3600000).toISOString();
+            const query = scopeEmployeeTenant(_supabase.from('ref_approval').select('created_at,status,approval_line,doc_type,amount'))
                 .gte('created_at',dateStr).order('created_at',{ascending:true});
             const [approvalRes,salaryList] = await Promise.all([
                 typeof query.abortSignal === 'function' ? query.abortSignal(context.signal) : query,
-                getAdminEmployeePayrollRows(null,dateStr.slice(0,7),formatAdminEmployeeKstMonth(),context)
+                getAdminEmployeePayrollRows(null,addAdminEmployeeSalaryMonths(thisMonth,-12),thisMonth,context)
             ]);
             if (approvalRes.error) throw approvalRes.error;
             if (!Array.isArray(approvalRes.data)) throw new Error('EMPLOYEE_STATS_INCOMPLETE');
-            return {appList:approvalRes.data,salaryList:salaryList.filter(row=>row.created_at>=dateStr)};
+            return {appList:approvalRes.data,salaryList};
         },
         apply:({appList,salaryList}) => {
             renderEfficiencyStats(appList);
@@ -11234,7 +11239,7 @@ function loadEmployeeStatsDashboard() {
 function renderEfficiencyStats(list) {
     // 1) 데이터 가공
     let monthlyData = {}; // 월별 {총시간, 건수}
-    let approverStats = {}; // 결재자별 {총시간, 건수}
+    let approverStats = Object.create(null); // 결재자별 {총시간, 건수}
 
     list.forEach(doc => {
         if(doc.status !== '완료') return; // 완료된 건만 분석
@@ -11254,7 +11259,8 @@ function renderEfficiencyStats(list) {
         const diffHours = (end - start) / (1000 * 60 * 60); // 시간 단위 변환
 
         // 월별 집계
-        const monthKey = doc.created_at.slice(0, 7); // YYYY-MM
+        const monthKey = formatAdminEmployeeKstMonth(start);
+        if (!monthKey || !Number.isFinite(diffHours)) return;
         if(!monthlyData[monthKey]) monthlyData[monthKey] = { sum: 0, count: 0 };
         monthlyData[monthKey].sum += diffHours;
         monthlyData[monthKey].count++;
@@ -11307,7 +11313,7 @@ function renderEfficiencyStats(list) {
     })).sort((a, b) => b.avg - a.avg).slice(0, 5); // Top 5
 
     document.getElementById("tblSlowApprover").innerHTML = rank.map((r, i) =>
-        `<tr><td>${i+1}</td><td class="fw-bold">${r.name}</td><td>${r.avg}시간</td><td>${r.count}건</td></tr>`
+        `<tr><td>${i+1}</td><td class="fw-bold">${escapeHtml(r.name)}</td><td>${r.avg}시간</td><td>${r.count}건</td></tr>`
     ).join("");
 }
 
@@ -11315,8 +11321,8 @@ function renderEfficiencyStats(list) {
 // [분석 2] 반려 현황 (사유 분석)
 // ---------------------------------------------------------
 function renderRejectionStats(list) {
-    let rejectReasons = {};
-    let rejectors = {};
+    let rejectReasons = Object.create(null);
+    let rejectors = Object.create(null);
 
     list.forEach(doc => {
         if(doc.status !== '반려') return;
@@ -11356,7 +11362,7 @@ function renderRejectionStats(list) {
         .sort((a, b) => b.count - a.count).slice(0, 5);
 
     document.getElementById("tblRejectKing").innerHTML = sortedRejectors.map(r =>
-        `<tr><td class="fw-bold">${r.name}</td><td>${r.count}건</td><td><div class="progress" style="height: 6px;"><div class="progress-bar bg-danger" style="width: ${Math.min(r.count*10, 100)}%"></div></div></td></tr>`
+        `<tr><td class="fw-bold">${escapeHtml(r.name)}</td><td>${r.count}건</td><td><div class="progress" style="height: 6px;"><div class="progress-bar bg-danger" style="width: ${Math.min(r.count*10, 100)}%"></div></div></td></tr>`
     ).join("");
 }
 
@@ -11375,10 +11381,12 @@ function renderFinanceStats(appList, salaryList) {
 
     // 2) 일반지출 집계 (ref_approval)
     appList.forEach(doc => {
-        if(doc.status !== '완료') return;
-        // doc_type에 '지출'이 포함된 것만 (휴가 등 제외)
-        if(doc.doc_type && doc.doc_type.includes('지출')) {
-            const ym = doc.created_at.slice(0, 7);
+        if (!isCompletedSalaryApprovalStatus(doc.status)) return;
+        // 급여는 위에서 귀속월별 지급 총액으로 집계한다. 익월 지출결의까지 더하지 않는다.
+        const type = String(doc.doc_type || '').trim();
+        if (type.includes('지출') && type !== '지출결의(급여)') {
+            const ym = formatAdminEmployeeKstMonth(doc.created_at || '');
+            if (!ym) return;
             if(!financeData[ym]) financeData[ym] = { labor: 0, expense: 0 };
             financeData[ym].expense += Number(doc.amount);
         }
