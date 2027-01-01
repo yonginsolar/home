@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.245 | 급여대장과 같은 시점의 지원금 반영 -->
+<!-- Version: v1.2.246 | 예산 등록 전 기안한 지출의 연결·결재 잔액 갱신 -->
 <html lang="ko">
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -13,7 +13,7 @@
   <script src="/shared/meeting_flow_v13.js?v=cf-0061beb96ceb48335643b5a722d63519" integrity="sha384-FFsNxkPrjLIAB7kOeyf7V0QLptiW55THQ3WMlXG/LMJj0Fe8aMdXpoSr4wu6X6Nt" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
-  <script>console.log('[Version] v1.2.245 | approval.html');</script>
+  <script>console.log('[Version] v1.2.246 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
   <script src="accounting_expense_execution.js?v=cf-12d2b748a7b7c34852d2c6c94e82d83b" integrity="sha384-3CrXSBFk4Ub4I8DlTLCagCHQ4gb7i85+NYORBA16t731/Ue48wcLvEP6Dfdb4T/L" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
@@ -9927,6 +9927,7 @@ function abEligible(){
 function abReset(discard=true){
  abSavedLink='';
  const keep=discard===false&&abOptionState?.owner===approvalFormReadOwner()&&!abOptionState.failed&&
+     abOptionState.epoch===approvalDraftComposerEpoch&&
      (canPerform('accounting.edit')||canPerform('accounting.view'));
  if(!keep)abOptionState=null;
  const el=document.getElementById('abPick');
@@ -9946,9 +9947,14 @@ function abSync(){
  if(!owner||(!canPerform('accounting.edit')&&!canPerform('accounting.view'))){if(abOptionState||abSavedLink)abReset();return;}
  const show=abEligible(),year=Number(formatApprovalKstDateISO(new Date().toISOString(),'').slice(0,4));
  const active=abOptionState;
- if(active&&(owner!==active.owner||year!==active.year))abReset();
+ if(active&&owner!==active.owner)abReset();
+ else if(active&&show&&!document.hidden&&(active.stale||year!==active.year)){
+   // Recheck once on return, without clearing the draft's chosen link while waiting.
+   abOptionState=null;
+   pick.replaceChildren();
+ }
  if(show&&!abOptionState&&!document.hidden&&!window.frameElement?.hidden){
-   const state=abOptionState={owner,year,items:[]};
+   const state=abOptionState={owner,year,epoch:approvalDraftComposerEpoch,items:[]};
    ERPReadDeadline.run(signal=>ERPReadDeadline.query(_supabase.rpc('erp_budget_overview',{p_year:year,p_mode:'options'}),signal)).then(({data,error})=>{
      if(abOptionState!==state||owner!==approvalFormReadOwner())return;
      if(error||!Array.isArray(data?.items))throw error||Error('budget');
@@ -9960,24 +9966,31 @@ function abSync(){
  }
 
  const items=abOptionState?.items||[];
- if(abOptionState?.ready&&abSavedLink&&!items.some(x=>x.id===abSavedLink)){
-   abSavedLink='';pick.value='';
- }
- const hide=!show||(!items.length&&!(abOptionState?.failed&&abSavedLink));
+ const missing=abOptionState?.ready&&abSavedLink&&!items.some(x=>x.id===abSavedLink);
+ const missingOption=pick.querySelector('[data-missing]');
+ if(missing&&missingOption?.value!==abSavedLink){
+   missingOption?.remove();
+   const prev=new Option('기존 예산 항목 확인 필요',abSavedLink);
+   prev.disabled=true;prev.dataset.missing='1';
+   pick.append(prev);pick.value=abSavedLink;
+ }else if(!missing)missingOption?.remove();
+ const hide=!show||(!items.length&&!missing&&!abOptionState?.failed);
+ pick.hidden=!!abOptionState?.failed;
  if(opt.hidden!==hide)opt.hidden=hide;
  const target=items.find(b=>b.id===pick.value);
  const msg=document.getElementById('abExpected');
  const n=Number(ERPNumberInput.raw(document.getElementById('appAmount').value));
  const left=target?target.confirmed-target.actual-target.pending:0;
- if(show&&abOptionState?.failed&&abSavedLink){
+ if(show&&abOptionState?.failed){
    if(!msg.querySelector('button')){
     const retry=document.createElement('button');retry.type='button';retry.className='btn btn-sm btn-outline-secondary';
-    retry.textContent='연결한 예산 다시 확인';retry.onclick=()=>{msg.replaceChildren();abOptionState=null;abSync();};
+    retry.textContent='예산 다시 확인';retry.onclick=()=>{msg.replaceChildren();abOptionState=null;abSync();};
     msg.replaceChildren(retry);
    }
    return;
  }
- const label=target?'현재 잔액 '+formatMoney(left)+'원'+(Number.isSafeInteger(n)&&n>0?' → 반영 후 예상 잔액 '+formatMoney(left-n)+'원':''):'';
+ const label=missing?'예산 항목을 다시 선택하거나 연결 안 함을 선택하세요.':
+    target?'현재 잔액 '+formatMoney(left)+'원'+(Number.isSafeInteger(n)&&n>0?' → 반영 후 예상 잔액 '+formatMoney(left-n)+'원':''):'';
  if(msg.textContent!==label)msg.textContent=label;
  msg.classList.toggle('text-danger',!!target&&left<n);
 }
@@ -9993,7 +10006,10 @@ async function mountBudgetReview(host,doc,current){
  if(!current()||document.hidden||window.frameElement?.hidden||!doc?.current_approver||doc.current_approver!==myInfo?.emp_id||
     !['대기','진행','진행중','가승인','증빙확인중','실물결재대기'].includes(doc.status))return;
  const s=doc.expense_snapshot;
- if(!s?.budget_item_id&&!s?.retirement_rev&&!['지출결의(급여)','지출결의(퇴직급여)','지출결의(강사비)','강사비 지급결의'].includes(doc.doc_type))return;
+ // Accounting may assign an ordinary document after submission without changing the signed snapshot.
+ const ordinary=doc.doc_type==='지출결의'&&!s?.payout&&!s?.insurance&&!s?.withholding_tax&&!s?.inventory_purchase?.enabled
+   &&(!s?.expense_sub_type||s.expense_sub_type==='일반')&&(!s?.adjustment_type||s.adjustment_type==='new');
+ if(!ordinary&&!s?.budget_item_id&&!s?.retirement_rev&&!['지출결의(급여)','지출결의(퇴직급여)','지출결의(강사비)','강사비 지급결의'].includes(doc.doc_type))return;
  const owner=approvalFormReadOwner(),ym=doc.salary_ledger_snapshot?.year_month||doc.salary_ledger_snapshot?.state?.yearMonth||doc.salary_ledger_snapshot?.state?.year_month;
  if(!owner||doc.coop_id!==myInfo.coop_id)return;
  const y=Number(String(ym||formatApprovalKstDateISO(doc.created_at,'')).slice(0,4));
@@ -16885,6 +16901,7 @@ function switchTab(tab, options = {}) {
     if(activeApprovalTab !== String(tab || 'draft').trim()){
         if (activeApprovalTab === 'history') resetHistorySearch();
         if (activeApprovalTab === 'draft') {
+            if(abOptionState)abOptionState.stale=true;
             if(approvalFormReadEntry('expense')?.state==='ready')invalidateExpenseChoices();
             if(retirementMode()){
                 retirementIntent?.abort();
@@ -18653,7 +18670,15 @@ function bindApprovalSubmitPreviewControls() {
     const changed=event=>{noteApprovalLookupEdit(event);rememberApprovalExpenseManualBody(event);approvalComposerInputRevision++;syncApprovalSubmitControls();queueApprovalAutoSave(event);};
     form.addEventListener('input',changed);form.addEventListener('change',changed);
     form.addEventListener('compositionend',queueApprovalAutoSave);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)flushApprovalAutoSave();else resumeApprovalAutoSave();});
+    document.addEventListener('visibilitychange',()=>{
+        if(document.hidden){
+            if(abOptionState)abOptionState.stale=true;
+            flushApprovalAutoSave();
+        }else{
+            if(abOptionState?.stale&&abEligible())abSync();
+            resumeApprovalAutoSave();
+        }
+    });
     form.addEventListener('reset',()=>{cancelApprovalAutoSave();approvalComposerInputRevision++;invalidateApprovalSubmitPreview();invalidateApprovalWithholdingRead();invalidateApprovalSalaryExpenseRead();if(approvalPayoutState.loading)resetApprovalPayoutState();approvalExpenseAutomaticBodies.delete(document.getElementById('appDesc'));approvalExpenseManualBodies.delete(document.getElementById('appDesc'));});
     window.addEventListener('pagehide',()=>{
         invalidateApprovalMeetingNoticeRequest();
@@ -18668,6 +18693,7 @@ function bindApprovalSubmitPreviewControls() {
         if(approvalPayoutState.loading)invalidateApprovalPayoutRead();
         invalidateApprovalWithholdingRead('조회가 중단됐습니다. 다시 확인을 눌러 주세요.');
         if(window.frameElement.hidden||records.some(record=>record.oldValue===null)){
+            if(abOptionState)abOptionState.stale=true;
             cancelApprovalMonthlyDuplicateRead();
             renderApprovalMonthlyDuplicate(null);
             invalidateApprovalMeetingNoticeRequest();
