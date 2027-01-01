@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.131
+Version: v1.2.132
+Change: 총회 자료 배포·공개 범위·교체 시 열린 열람창의 판본 재확인.
 Change: 총회 자료 PDF 정정본 교체와 이전 판 보존.
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
 Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 및 다른 접수의 선택 유지.
@@ -7391,6 +7392,15 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             });
         }
         // File objects stay in this list owner's memory. Retry the same receipt, never overwrite a PDF.
+        function signalAssemblyUpdate(id){
+            if(!id)return;
+            try{
+                const channel=new BroadcastChannel('board-minute-publication');
+                channel.postMessage(id);channel.close();
+                const lists=new BroadcastChannel('assembly-material-publication');
+                lists.postMessage(id);lists.close();
+            }catch(_){ /* Independent readers check the server again on return. */ }
+        }
         const editionJobs = new WeakMap();
         function bindAssemblyEdition(row,owner) {
             const button=document.getElementById('replace-material-'+row.id);
@@ -7451,6 +7461,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                         return;
                     }
                     if(res?.data?.id!==row.id)throw Error('receipt');
+                    signalAssemblyUpdate(row.id);
                     jobs.delete(row.id);
                     if(current()){
                         showToast(res.data.current?'정정본으로 교체했습니다.':'이후에 변경된 자료가 있습니다. 최신 자료를 확인해 주세요.');
@@ -7542,6 +7553,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 row.published_at = result.data.published_at;
                 const reached = !!row.published_at === attempt.publish;
                 if (reached || attempt.receipt !== 'unknown') {
+                    if(reached&&attempt.receipt==='unknown')signalAssemblyUpdate(row.id);
                     settleAssemblyPublication(key);
                     updateAssemblyPublicationControls(row,owner,reached && attempt.receipt==='confirmed'
                         ? (attempt.publish?'배포되었습니다.':'배포를 취소했습니다.')
@@ -7593,6 +7605,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 && Object.hasOwn(data[0],'published_at') && !!data[0].published_at === publish) attempt.receipt='confirmed';
             else if ((!result?.error && result?.status===200 && Array.isArray(data) && !data.length)
                 || (/^(?:22|23|42|PT)[0-9A-Z]{3}$/.test(result?.error?.code || '') && result.status>=400 && result.status<500)) attempt.receipt='rejected';
+            if(attempt.receipt==='confirmed')signalAssemblyUpdate(id);
             const currentRow = assemblyMaterialRows.get(id);
             if (assemblyMaterialOwner()===owner && assemblyMaterialsVisible() && matchesAssemblyMaterial(currentRow,owner,id)) {
                 await verifyAssemblyPublication(currentRow,owner,key,attempt);
@@ -7627,6 +7640,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 document.getElementById('material-visibility-label-' + row.id).textContent = getVisibilityLabel(row.visibility);
                 const reached = assemblySettingsMatch(assemblyMaterialSettings(row),attempt);
                 if (reached || attempt.receipt !== 'unknown') {
+                    if(reached&&attempt.receipt==='unknown')signalAssemblyUpdate(row.id);
                     settleAssemblyVisibility(key);
                     assemblyMaterialDrafts.delete(key);
                     window.ErpWorkspaceResume?.checkpoint?.(select.closest('[data-assembly-visibility-controls]'));
@@ -7687,6 +7701,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
             else if ((!response?.error && response?.status === 200 && Array.isArray(data) && !data.length)
                 || (/^(?:22|23|42|PT)[0-9A-Z]{3}$/.test(response?.error?.code || '')
                     && response.status >= 400 && response.status < 500)) attempt.receipt = 'rejected';
+            if(attempt.receipt==='confirmed')signalAssemblyUpdate(id);
             const currentRow = assemblyMaterialRows.get(id);
             // Never replay a write. Even a late acknowledgment cannot paint stale row data.
             if (owner === assemblyMaterialOwner() && assemblyMaterialsVisible() && matchesAssemblyMaterial(currentRow, owner, id)) {
@@ -8695,6 +8710,7 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
         }
 
         function finishMinuteDelete(work,attempt,message,refresh = false) {
+            if(refresh&&work.section==='materials')signalAssemblyUpdate(work.id);
             clearMinuteDeleteAttempt(work.key,attempt);
             minuteDeleteMessage(work,message);
             if (refresh && work.current()) void (work.section === 'materials' ? loadAssemblyMaterials() : loadMinutes());
