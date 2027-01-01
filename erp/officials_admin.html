@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.57 | 파일 열람 및 미리보기 호환성 -->
+<!-- Version: v1.0.58 | 사임서 등록 결과 확인 -->
 <html lang="ko">
 <head>
 <script defer src="/shared/private_files_v1_1.js?v=cf-8330c9579b85b0c4f23427dcb316fff6" integrity="sha384-LK+72iGuqatMxjodUTxa5Apm5Tj2HqH6jgVCbNfiUqJZ7F1VM3rgnuKExRlcsvkf" crossorigin="anonymous"></script>
@@ -2192,6 +2192,7 @@
       errorEl.classList.toggle('d-none', !safeMessage);
     }
 
+    let officialEndSession=0;
     function openOfficialEndModal(id,trigger) {
       if(!officialWriteAllowed())return;
       const target = (Array.isArray(officialRowsCache) ? officialRowsCache : []).find((row) => String(row.id || '') === String(id || ''));
@@ -2203,6 +2204,7 @@
         void openOfficialFiling(String(target.id),trigger,true);
         return;
       }
+      ++officialEndSession;
       pendingEndOfficial = target;
       officialEndReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       officialEndPreviousBodyOverflow = document.body.style.overflow || '';
@@ -2285,19 +2287,13 @@
       return { ok: true };
     }
 
-    function sanitizeOfficialDocumentFileName(fileName) {
-      const normalized = String(fileName || 'resignation.pdf').normalize('NFC');
-      const extensionMatch = normalized.toLowerCase().match(/\.([a-z0-9]+)$/);
-      const extension = extensionMatch ? extensionMatch[1] : 'pdf';
-      const baseName = normalized.replace(/\.[^.]+$/, '').replace(/[^0-9a-zA-Z가-힣_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'resignation';
-      return `${baseName}.${extension}`;
-    }
-
     function buildResignationDocumentPath(officialId, fileName) {
-      const safeCoopId = String(currentCoopId || '').trim();
-      const safeOfficialId = String(officialId || '').replace(/[^0-9]/g, '');
-      const safeFileName = sanitizeOfficialDocumentFileName(fileName);
-      return `${safeCoopId}/resignations/${safeOfficialId}/${Date.now()}_${safeFileName}`;
+      const ext = fileName.trim().toLowerCase().split('.').pop();
+      if (!currentCoopId || !/^[1-9]\d*$/.test(officialId) || !['pdf','jpg','jpeg','png'].includes(ext)) {
+        throw Error('사임서 등록 정보를 확인해 주세요.');
+      }
+      // Keep the original filename only in the protected record.
+      return `${currentCoopId}/resignations/${officialId}/${crypto.randomUUID()}.${ext}`;
     }
 
     async function uploadResignationDocument(official, file) {
@@ -2313,8 +2309,10 @@
     async function removeResignationDocument(storagePath) {
       const safePath = String(storagePath || '').trim();
       if (!safePath) return;
-      const { error } = await _supabase.storage.from(OFFICIAL_DOCUMENT_BUCKET).remove([safePath]);
-      if (error) console.warn('resignation document cleanup failed:', error.message);
+      try {
+        const { data, error } = await _supabase.storage.from(OFFICIAL_DOCUMENT_BUCKET).remove([safePath]);
+        return !error && Array.isArray(data) && data.some(row => row.name === safePath);
+      } catch (_) { return false; }
     }
 
     function resignationDocumentScope() {
@@ -2416,14 +2414,24 @@
 
       clearAlert();
       setOfficialEndModalError('');
-      let uploadedPath = '';
+      const revision=officialWriteRevision, scope=officialRecordContext().key;
+      const active=()=>revision===officialWriteRevision && officialRecordContext().key===scope && officialRecordContext().allowed;
+      const session=officialEndSession;
+      const sameDialog=()=>pendingEndOfficial===target && officialEndSession===session;
+      const form=()=>active() && sameDialog();
+      if (!form() || !submitEl || submitEl.disabled) return;
+      let uploadedPath='',dispatched=false;
+      const success=isExecutive?'임원 사임 처리가 완료되었습니다.':'직책 중도 종료가 완료되었습니다.';
       try {
-        if (submitEl) {
-          submitEl.disabled = true;
-          submitEl.textContent = '처리 중...';
-        }
+        submitEl.disabled = true;
+        submitEl.textContent = '처리 중...';
         uploadedPath = await uploadResignationDocument(target, file);
-        const { data, error } = await _supabase.rpc('end_official_secure', {
+        if (!form()) {
+          if (active() && uploadedPath) await removeResignationDocument(uploadedPath);
+          return;
+        }
+        dispatched=true;
+        const { data, error, status } = await _supabase.rpc('end_official_secure', {
           p_official_id: Number(target.id),
           p_end_reason: endReason,
           p_real_end_date: endDate,
@@ -2431,24 +2439,49 @@
           p_resignation_document_path: uploadedPath || null,
           p_resignation_document_name: file ? String(file.name || '').normalize('NFC') : null
         });
-        if (error) throw error;
-        if (!data?.changed) {
-          await removeResignationDocument(uploadedPath);
-          uploadedPath = '';
-          closeOfficialEndModal();
-          showAlert('이미 종료 처리된 직책입니다. 목록을 새로 불러왔습니다.', 'warning');
+        if (!active()) return;
+        if (error) {
+          if (status >= 400 && status < 500 && /^(?:22|23|42|P0|PT)/.test(error.code||'')) {
+            dispatched=false;
+            if (uploadedPath && !await removeResignationDocument(uploadedPath))
+              throw Error('처리가 거절되었고 첨부파일 정리 여부를 확인하지 못했습니다.');
+          }
+          throw error;
+        }
+        if (data?.ok!==true || typeof data.changed!=='boolean' || String(data.official_id)!==String(target.id))
+          throw Error('OFFICIAL_END_UNCONFIRMED');
+        if (form()) closeOfficialEndModal();
+        if (data.changed) {
+          showAlert(success,'success');
           await loadOfficials();
           return;
         }
-        closeOfficialEndModal();
-        showAlert(isExecutive ? '임원 사임 처리가 완료되었습니다.' : '직책 중도 종료가 완료되었습니다.', 'success');
         await loadOfficials();
+        if (!active()) return;
+        const row=officialRowsCache.find(r=>String(r.id)===String(target.id));
+        if (uploadedPath && row?.resignation_document_path===uploadedPath) return showAlert(success,'success');
+        const cleaned=!uploadedPath || (row && row.status!=='active' && await removeResignationDocument(uploadedPath));
+        if (active()) showAlert('이미 종료 처리된 직책입니다.'+(cleaned?'':' 첨부파일 정리 여부를 확인하지 못했습니다.'),'warning');
       } catch (error) {
-        await removeResignationDocument(uploadedPath);
+        if (!form()) return;
+        if (dispatched) {
+          // A transport error can follow a commit. Never delete the linked original on an uncertain reply.
+          await loadOfficials();
+          if (!form()) return;
+          const row=officialRowsCache.find(r=>String(r.id)===String(target.id));
+          if (uploadedPath && row?.resignation_document_path===uploadedPath && row.status!=='active') {
+            closeOfficialEndModal();
+            showAlert(success,'success');
+            return;
+          }
+          setOfficialEndModalError('종료 처리 결과를 확인하지 못했습니다. 목록에서 처리 상태를 확인해 주세요.');
+          return;
+        }
         setOfficialEndModalError('종료 처리 실패: ' + (error?.message || 'Unknown error'));
-        if (submitEl) {
-          submitEl.disabled = false;
-          submitEl.textContent = isExecutive ? '사임 처리' : '중도 종료';
+      } finally {
+        if (sameDialog()) {
+          submitEl.disabled=false;
+          submitEl.textContent=isExecutive?'사임 처리':'중도 종료';
         }
       }
     }
@@ -3381,6 +3414,7 @@
       _supabase.auth.onAuthStateChange((event,session)=>{
         if(event!=='SIGNED_OUT'&&(!session?.user?.id||session.user.id===committeeAuthId))return;
         ++committeeTabRevision;++officialWriteRevision;
+        if (pendingEndOfficial) closeOfficialEndModal();
         document.querySelector('[data-resolution]')?.remove();officialDataAuthorized=false;officialScope='';committeeAuthId='';
         cancelInitialResignationOpen();
         syncIndividualOfficialReceipt();
@@ -3404,6 +3438,7 @@
         officialWorkbook?.pause();officialWorkbook?.sync();
         ++committeeTabRevision;committeeController?.pause();document.getElementById('committeeRecordsTab').disabled=true;
         const allowed = await ensureAccess();
+        if (pendingEndOfficial && !officialRecordContext().allowed) closeOfficialEndModal();
         syncOfficialWriteControls();
         if(allowed){
           syncOfficialTabs();

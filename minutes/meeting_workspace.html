@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.19.8 | 감사 개정본 제출·재서명 -->
+<!-- Version: v1.19.9 | 별첨 PDF 재시도 확인 -->
 <html lang="ko">
 <head>
   <script src="/shared/number_input.js?v=cf-b07d43895b101ccc161bbf08e11eed0d" integrity="sha384-IOl4dVvrgP/69xjNfdPvABTNyWL6I3AAUeQza5rxfGqXLLHzZkaymDxhmbo9GDpE" crossorigin="anonymous" defer></script>
@@ -13,6 +13,7 @@
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
   <script src="/erp/erp_read_deadline.js?v=1.0.0" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
+<script defer src="/shared/file_retry_v1.js?v=cf-750aceea43d79b88710cbfde09be2729" integrity="sha384-DeOmSvHpu9YgKpQPb0SzB0EScPKsAM/UlJyxs4MqgxRHHUoVAZmeSU6Tv3pw5NPz" crossorigin="anonymous"></script>
 <script src="/minutes/meeting_live_files_v1.js?v=cf-986a7c83a1164e062e7fb03bea43adc5" integrity="sha384-CgfphJFHCx1Ys4LC7e33w3l05BvvtCr63p/HogZwKBdg/TZDuSTaOWENN+7D8ArY" crossorigin="anonymous"></script>
   <script src="/shared/meeting_flow_v13.js?v=cf-0061beb96ceb48335643b5a722d63519" integrity="sha384-FFsNxkPrjLIAB7kOeyf7V0QLptiW55THQ3WMlXG/LMJj0Fe8aMdXpoSr4wu6X6Nt" crossorigin="anonymous"></script>
   <meta charset="UTF-8">
@@ -24,7 +25,8 @@
   <script src="/minutes/meeting_workflow_manual_v13.js?v=cf-5c97a9f4c2a0e4a6d7f0639f509849bb" integrity="sha384-eh1UbC7/pjtRG+ybtpQhFeej8QP3vMkXDSjIbykKJhQ3Qjpt4Cf3hxzzT6Ec1GgV" crossorigin="anonymous"></script>
   <script>console.log('[Version] v1.19.1 | meeting_workspace.html');</script>
   <link rel="modulepreload" href="./meeting_templates_v1_14.js?v=cf-919a369585946722ac3fe483ec70e69a" integrity="sha384-tSWacQK4Mzfd63YAvOS82RXrmC4AGMBcHb8C5XdSTc5+uVTuADuRKSBg9mKE8QGl" crossorigin="anonymous">
-  <link rel="modulepreload" href="./MeetingPackageService_v197_workspace.js?v=cf-bff038cfa5f10f6090da915dbf5cbc1c" integrity="sha384-UPwH3QyX/C/F7S9lTGtIP2Rq5BGCSIpneU6J6jMYIEOetog3iN6o8RhzPkPUlViY" crossorigin="anonymous">
+  <link rel="modulepreload" href="./meeting_write_recovery_v2.js?v=cf-fc3fd82b9bb8d8170ce75825438b13ae" integrity="sha384-yIdx3Z+KeclXYb/rCbbjvz0c0ZKS0jqWVENLJKP8qMTP3uqEY9e1hedwl+NzeCek" crossorigin="anonymous">
+  <link rel="modulepreload" href="./MeetingPackageService_v198_workspace.js?v=cf-cc5ac994229e125f54abeda719c00af1" integrity="sha384-oWP1IUOm/JCd7mZ9/uMivSWAz+a5XkrptmvtK4saJ/2bH4IY0fbQ+2eSj0WgA4m6" crossorigin="anonymous">
   <link rel="stylesheet" id="meetingBusinessStyles" href="./meeting_business_report_v1.css" integrity="sha384-kGlqK6YRKkB5nG7nMTuISUVJs6VZpJlN6lnjrMvLPfrhZQf6k7oLqkm+4UTthqmZ" crossorigin="anonymous">
   <link rel="stylesheet" href="./assembly_audit_document_v1.css" integrity="sha384-5k6dcj2BIQXZ7A8meZl2yJDYdD2Wdppx6C9LQKsngfoslQTzUKE2XSNU9614uRpZ" crossorigin="anonymous">
   <script src="/erp/erp_runtime_guard_v1_6.js?v=cf-b4128948cfcb5f53b9f306fc9f3ddc2" integrity="sha384-Fy+fK6NWZSs+nASxLDUrrw0oBabQ7+tnCDbjCHlIUaXrDT3ClNSC9uP/Ac5odSzZ" crossorigin="anonymous"></script>
@@ -987,7 +989,7 @@
   <script src="/erp/chatgpt_edit_guide.js?v=1.0.0" integrity="sha384-eVMu5C+DyenFdmrEBIL/DYTUL1zTmurBluHFpYAQSQxsuBEk0GPruzw0tt4Ae4bX" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="/shared/governance_tabs_v1.css?v=20261204-board-materials-1" integrity="sha384-Pvzp1NeKbJeJlHupfjlcrZXN+rnKYz7kLA1l4DixFPb7bqdztfchZhEb49qiZEkE" crossorigin="anonymous">
   <script src="/shared/governance_tabs_v3.js?v=cf-00bd1f809c86b1f128c5574bca45b5b5" integrity="sha384-z8QM5nwBvKoi945ylfKAm3aNVtc+n4nfPtJFjorxuQEfHgaciYKQEKe8eC7sbIZJ" crossorigin="anonymous"></script>
-  <script type="module" src="./meeting_workspace_flow_v31.js?v=cf-c36dba588ed8936a88a789feb351d525" integrity="sha384-3szVDzqKCXXy5ulE7i6aM+QVEQIQMsElrGvrtt+4PTSWzdsUz2rsuDEFS6jZVwfr" crossorigin="anonymous"></script>
+  <script type="module" src="./meeting_workspace_flow_v32.js?v=cf-cbeccfa466cec64137197ce8c4bb4065" integrity="sha384-mbjyTnqkcoQzodI2QaBr349PBje8DwI1qKxadj7h+y21cN6I4zTZEc1a3f6boGze" crossorigin="anonymous"></script>
   <dialog id="baDialog" aria-labelledby="baTitle"></dialog>
 </body>
 </html>
