@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.49
+Version: v1.2.50
+Change: 자료집과 같은 재무제표 및 제출 당시의 예산 대비 실적표.
 Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제목을 목록에도 반영.
 -->
 <html lang="ko">
@@ -391,6 +392,16 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
   <script src="/erp/erp_palette.js?v=cf-fb678a0ede83878b5441f8c11990d1c8" integrity="sha384-eqzWMk2JERd7XhuNeGNbJ48/w3Hit4umqaZoA6gO9BLNrCkvVuoF8YKOipNIJB1y" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/erp/erp_workflow_surface_v1.css?v=20261130-governance-1" integrity="sha384-OiV/5ikr8sQ+PBO4QNM60CelJY732a0+sBywP3e97E6Tg24obdqBoDGwskftsGqo" crossorigin="anonymous">
   <link rel="stylesheet" href="/erp/erp_ui_readable_v2.css?v=cf-38cdaac52c7955f866fffafe86c46fde" integrity="sha384-1Pbb4KgZujUuP2oA6rxju4h8qZT2Ij7Ld2bZo1kk1oYTeQo8V9TXmBInMhku/FP2" crossorigin="anonymous">
+<style>
+.annual-budget-sheet h3{font-size:1em;font-weight:700;margin:1em 0 .4em}
+.annual-budget-sheet p{font-size:.9em;overflow-wrap:anywhere}
+.annual-budget-scroll{max-width:100%;overflow-x:auto}
+.annual-budget-sheet table.annual-budget-table{border-collapse:collapse;width:100%;table-layout:auto}
+.annual-budget-sheet table.annual-budget-table :is(td,th){border:1px solid #94a3b8;padding:5px;font-size:13px;text-align:right;white-space:nowrap;letter-spacing:-.02em}
+.annual-budget-sheet table.annual-budget-table :is(td,th):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:5em}
+.annual-budget-table tr{break-inside:avoid}
+@media print{.annual-budget-scroll{overflow:visible}.annual-budget-sheet table.annual-budget-table :is(td,th){font-size:8pt;padding:3pt 1.6pt}.annual-budget-table thead{display:table-header-group}}
+</style>
 </head>
 <body data-erp-readable="sign" data-erp-workflow-theme="sign" class="erp-workflow-v1 erp-ui-v2" data-erp-mobile-task="documents">
     <div class="page-wrap">
@@ -1475,6 +1486,28 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             document.getElementById('auditPacketContent').replaceChildren();
         }
 
+        function loadSubmittedAuditModule() {
+            // Check both modules only when an auditor opens a submitted packet.
+            return window.ERPReadDeadline.run(async signal=>{
+                const preview='./assembly_audit_preview_v4.js?v=cf-08086ce9138217213664f33d1134e912';
+                const verify=(url,integrity)=>new Promise((resolve,reject)=>{
+                    const link=document.createElement('link');
+                    const end=ok=>{
+                        signal.removeEventListener('abort',fail);
+                        link.onload=link.onerror=null;link.remove();
+                        if(ok)resolve();else reject(Error('AUDIT_MODULE_UNAVAILABLE'));
+                    };
+                    const fail=()=>end(false);
+                    signal.throwIfAborted();signal.addEventListener('abort',fail,{once:true});
+                    link.rel='modulepreload';link.href=url;link.integrity=integrity;link.crossOrigin='anonymous';
+                    link.onload=()=>end(true);link.onerror=fail;document.head.append(link);
+                });
+                await Promise.all([verify('./meeting_templates_v1_14.js?v=cf-919a369585946722ac3fe483ec70e69a','sha384-tSWacQK4Mzfd63YAvOS82RXrmC4AGMBcHb8C5XdSTc5+uVTuADuRKSBg9mKE8QGl'),verify(preview,'sha384-VTYcdcqtQXYREiA1Jmw/x+6209xz+fS4uG0DwPx6b0F8DXGsfoNjmYmMpdboKjHC')]);
+                signal.throwIfAborted();
+                return import(preview);
+            });
+        }
+
         function prepareSubmittedAuditPacket(doc,current) {
             clearSubmittedAuditPacket();
             const panel=document.getElementById('auditPacketPanel'),body=document.getElementById('auditPacketContent');
@@ -1490,7 +1523,8 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
                     if(!current())return;
                     if(error)throw error;
                     if(!data){loaded=true;body.textContent='이 감사보고서에 별도로 제출된 결산자료가 없습니다.';return;}
-                    const {mountAuditDocuments}=await import('./assembly_audit_preview_v2.js');
+                    const {mountAuditDocuments,prepareAuditDocuments}=await loadSubmittedAuditModule();
+                    await prepareAuditDocuments(data);
                     if(!current())return;
                     if(!mountAuditDocuments(body,data))throw new Error('INVALID_AUDIT_PACKET');
                     document.getElementById('auditPacketSummary').textContent=

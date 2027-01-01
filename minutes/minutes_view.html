@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-			    Version: v1.0.111
+			    Version: v1.0.112
+                Change: 총회 자료와 의사록·감사보고서의 열람 판본 재확인.
                 Change: Revalidate call notices and board packets on resume, print and attachment access.
                 Change: Recheck the active minutes before printing, resuming or exporting files.
 			    Change: Share one preview per signer within a document read; distinguish unavailable status.
@@ -2339,7 +2340,7 @@
             const {doc,id}=entry;
             let flight,suspendedFlight,epoch=0;
             const fields=['id','coop_id','doc_type','published_at','visibility','title','content',
-                'doc_no','receiver','via','created_at','file_urls','file_names','file_url','file_links','board_member_copy','requires_sign','signer_ids','status'];
+                'doc_no','receiver','via','created_at','file_urls','file_names','file_url','file_links','board_member_copy','requires_sign', 'signer_ids','status','assembly_material_package_id'];
             const verify=async generation=>{
                 try{
                     const result=await window.ERPReadDeadline.run(signal=>readMinuteDetail(id,signal,entry.noticePresentation),
@@ -2489,11 +2490,14 @@
             message.setAttribute('role','status');
             const add=(title,run)=>{const b=document.createElement('button');b.type='button';b.className='btn-back';b.textContent=title;b.onclick=run;host.append(b);return b;};
             const entry=activeDocument;
-            if((doc.doc_type==='MINUTES'||doc.doc_type==='NOTICE')&&kind===doc.doc_type){
+            if((kind==='MINUTES'&&['MINUTES','GENERAL_ASSEMBLY','AUDIT_REPORT'].includes(doc.doc_type))
+                || (kind==='NOTICE'&&doc.doc_type==='NOTICE') || (kind==='MATERIALS'&&doc.doc_type==='ASSEMBLY_MATERIAL')){
                 entry.noticePresentation=noticePresentation;
                 entry.current=current;
                 watchMinuteEdition(entry,current);
-                entry.printMinute=()=>printLatestMinute(entry,message);
+                entry.printMinute=doc.doc_type==='ASSEMBLY_MATERIAL'
+                    ?()=>printDocument(doc,kind,current,message)
+                    :()=>printLatestMinute(entry,message);
             }
             if(doc.doc_type==='BOARD_MATERIAL')entry.printMinute=()=>printDocument(doc,kind,current,message);
             add('🖨️ 출력·PDF',entry.printMinute||(()=>printDocument(doc,kind,current,message)));
@@ -2632,6 +2636,9 @@
                     const [{doc:fresh,files,revision},reader]=await Promise.all([readSnapshot(),read(boardReader)]);
                     if(!active()){dispose();return;}
                     if(board&&activeDocument?.boardRevision!==revision)throw Error('BOARD_PRINT_CHANGED');
+                    if(assembly && JSON.stringify([doc.published_at,doc.status,doc.visibility,doc.title,getAttachmentReferences({file_urls:doc.file_urls})])!==revision){
+                        activeDocument?.invalidate?.();throw Error('BOARD_PRINT_CHANGED');
+                    }
                     popup.document.title=fresh.title||(assembly?'총회 자료집':'이사회 자료');
                     const body=printDom.createElement('div'),style=printDom.createElement('style');
                     const blobUrl=blob=>{
@@ -2663,14 +2670,26 @@
                         if(!active()){dispose();return;}
                         if(assembly)await read(()=>Promise.all([...body.querySelectorAll('img')].map(img=>img.decode())));
                         if(!active()){dispose();return;}
-                        if(assembly&&(await readSnapshot()).revision!==revision)throw Error('BOARD_PRINT_CHANGED');
+                        if(assembly&&(await readSnapshot()).revision!==revision){
+                            activeDocument?.invalidate?.();throw Error('BOARD_PRINT_CHANGED');
+                        }
                     }
                     if(!active()){dispose();return;}
                     if(assembly){
                         const nav=printDom.createElement('nav');
                         for(const file of files){
                             const link=printDom.createElement('a');link.href=blobUrl(originals.get(file.id));
-                            link.download=file.title;link.textContent='원본 PDF 저장 · '+file.title;nav.append(link);
+                            link.download=file.title;link.textContent='원본 PDF 저장 · '+file.title;link.addEventListener('click',async event=>{
+                                event.preventDefault();
+                                if(!active()||link.dataset.reading)return;
+                                link.dataset.reading='1';
+                                try{
+                                    if(!await activeDocument?.check?.()||!active())return;
+                                    const save=printDom.createElement('a');
+                                    save.href=link.href;save.download=link.download;save.click();
+                                }finally{delete link.dataset.reading;}
+                            });
+                            nav.append(link);
                         }
                         printDom.body.replaceChildren(style,nav,body);
                         activeBoardDocumentPrint.ready=true;
@@ -3045,7 +3064,7 @@
             try{
                 const {doc,blocked,noticePresentation}=confirmed||await window.ERPReadDeadline.run(signal=>readMinuteDetail(targetId,signal),{signal:request.controller.signal});
                 if(!current())return;
-                if(request.superseded||(request.suspended&&['MINUTES','NOTICE','BOARD_MATERIAL'].includes(doc?.doc_type))){retryLatestMinute(request);return;}
+                if(request.superseded||(request.suspended&&['MINUTES','NOTICE','BOARD_MATERIAL','ASSEMBLY_MATERIAL','GENERAL_ASSEMBLY','AUDIT_REPORT'].includes(doc?.doc_type))){retryLatestMinute(request);return;}
                 if(blocked){setUnavailableDocument(blocked);return;}
                 if(isBoardMaterial(doc)){
                     if(!doc.board_member_copy)cachedCanReadBoardMaterials=true;
