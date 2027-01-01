@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.2.50
+Version: v1.2.51
+                Change: 제출된 결산자료와 같은 판에만 감사 서명.
 Change: 자료집과 같은 재무제표 및 제출 당시의 예산 대비 실적표.
 Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제목을 목록에도 반영.
 -->
@@ -1515,6 +1516,15 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             if(doc.doc_type!=='AUDIT_REPORT')return;
             panel.hidden=false;
             let loading=false,loaded=false;
+            const action=document.getElementById('btn-sign');
+            const waiting=!action.disabled && doc.status==='OPEN' && !window.ExpoRuntimeBridge;
+            if(waiting)action.disabled=true;
+            const ready=value=>{
+                if(!current())return;
+                loaded=true;
+                doc.audit_revision=value||null;
+                if(waiting&&!alreadySignedOnce&&!auditEditing)action.disabled=false;
+            };
             panel.ontoggle=async()=>{
                 if(!panel.open||!current()||loading||loaded)return;
                 loading=true;body.textContent='결산자료를 불러오는 중입니다.';
@@ -1522,14 +1532,14 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
                     const {data,error}=await supabase.rpc('erp_assembly_audit_packet',{p_action:'read',p_id:doc.id});
                     if(!current())return;
                     if(error)throw error;
-                    if(!data){loaded=true;body.textContent='이 감사보고서에 별도로 제출된 결산자료가 없습니다.';return;}
+                    if(!data){ready(null);body.textContent='이 감사보고서에 별도로 제출된 결산자료가 없습니다.';return;}
                     const {mountAuditDocuments,prepareAuditDocuments}=await loadSubmittedAuditModule();
                     await prepareAuditDocuments(data);
                     if(!current())return;
                     if(!mountAuditDocuments(body,data))throw new Error('INVALID_AUDIT_PACKET');
                     document.getElementById('auditPacketSummary').textContent=
                         '제출된 결산자료 · '+formatMinutesSignKstDate(data.submitted_at);
-                    loaded=true;
+                    ready(data.audit_revision);
                 }catch{
                     if(current())body.textContent='결산자료를 불러오지 못했어요. 이 항목을 닫았다 다시 열어 주세요.';
                 }finally{loading=false;}
@@ -2421,7 +2431,7 @@ Change: 총회 의사록 상세에서 확인한 최신 내 서명 상태와 제�
             }
             await signatureChoice.open({authId:myAuthId, coopId:currentMinuteDoc.coop_id,
                 minuteId:currentMinuteId, officialId:Number(myOfficialId), version:detailRequestVersion,
-                snapshot:signatureSnapshot(currentMinuteDoc), title:currentMinuteDoc.title || getDocTypeLabel(currentMinuteDoc.doc_type)});
+                snapshot:{...signatureSnapshot(currentMinuteDoc),...(currentMinuteDoc.doc_type==='AUDIT_REPORT'&&currentMinuteDoc.audit_revision?{audit_revision:currentMinuteDoc.audit_revision}:{})}, title:currentMinuteDoc.title || getDocTypeLabel(currentMinuteDoc.doc_type)});
         };
 
 

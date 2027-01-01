@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.2.130
+Version: v1.2.131
+Change: 총회 자료 PDF 정정본 교체와 이전 판 보존.
 Change: 공문 목록과 게시 채널·첨부 상태를 재조회 결과에 맞춰 표시.
 Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 및 다른 접수의 선택 유지.
 -->
@@ -7344,6 +7345,8 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                                     <button type="button" id="material-publication-${m.id}" onclick="toggleAssemblyMaterialPublication('${m.id}')" class="btn btn-gray"></button>
                                     <span id="material-publication-status-${m.id}" role="status" hidden style="flex-basis:100%;font-size:.84rem;color:#475569;"></span>
                                     <button type="button" onclick="openAssemblyMaterialPreview('${m.id}', this)" class="btn btn-gray">미리보기</button>
+                            <button type="button" id="replace-material-${m.id}" class="btn btn-gray">정정본으로 교체</button>
+                            <input type="file" id="replacement-pdf-${m.id}" accept="application/pdf,.pdf" multiple hidden>
                                     <button type="button" data-minute-delete-id="${m.id}" onclick="deleteMinute('${m.id}', this)" class="btn btn-red">삭제</button>
                                 </div>
                             </div>
@@ -7384,6 +7387,100 @@ Change: 이사회·총회 비로그인 출석 검색 시 이전 후보 해제 �
                 packageSelect.addEventListener('change',rememberDraft);
                 updateAssemblyVisibilityControls(m, owner);
                 updateAssemblyPublicationControls(m, owner);
+                bindAssemblyEdition(m,owner);
+            });
+        }
+        // File objects stay in this list owner's memory. Retry the same receipt, never overwrite a PDF.
+        const editionJobs = new WeakMap();
+        function bindAssemblyEdition(row,owner) {
+            const button=document.getElementById('replace-material-'+row.id);
+            const picker=document.getElementById('replacement-pdf-'+row.id);
+            if(!button||!picker)return;
+            if(!owner.manageBoard||!countMinuteAttachments(row.file_urls)){button.remove();picker.remove();return;}
+            const jobs=editionJobs.get(owner)||new Map();
+            editionJobs.set(owner,jobs);
+            const current=()=>owner===assemblyMaterialOwner() && assemblyMaterialRows.get(row.id)===row && assemblyMaterialsVisible();
+            const allowed=()=>current() && !pendingAssemblyPublication(assemblyPublicationKey(owner,row.id))
+                && !pendingAssemblyVisibility(assemblyVisibilityKey(owner,row.id))
+                && !assemblyMaterialDrafts.has(assemblyVisibilityKey(owner,row.id));
+            const draw=()=>{
+                const job=jobs.get(row.id);
+                button.disabled=!!job?.running;
+                button.textContent=job?.running?'교체 중…':job?'교체 결과 다시 확인':'정정본으로 교체';
+            };
+            draw();
+            const run=async job=>{
+                if(!allowed()||job.running||jobs.get(row.id)!==job)return;
+                job.running=true;draw();
+                try{
+                    while(job.next<job.files.length){
+                        const i=job.next, file=job.files[i], path=job.paths[i];
+                        if(!current())return;
+                        if(job.sent){
+                            const info=await boundedMinutesRead(()=>supabase.storage.from('attachments').info(path),
+                                new AbortController(),ASSEMBLY_MATERIAL_DEADLINE);
+                            if(!info?.error&&info?.data){
+                                job.sent=false; job.next++;continue;
+                            }
+                            if(Number(info?.error?.statusCode||info?.error?.status)!==404)throw Error('receipt');
+                        }
+                        if(!current())return;
+                        job.sent=true;
+                        const result=await boundedMinutesRead(()=>supabase.storage.from('attachments').upload(path,file,{upsert:false,contentType:'application/pdf'}),
+                            new AbortController(),ASSEMBLY_MATERIAL_DEADLINE);
+                        if(result?.error||!result?.data){
+                            if(assemblyUploadFileRejected(result?.error?.code)){
+                                jobs.delete(row.id);
+                                if(current())showToast('PDF 파일 형식과 크기를 확인해 주세요.');
+                                return;
+                            }
+                            throw Error('receipt');
+                        }
+                        job.sent=false;job.next++;
+                    }
+                    if(!current())return;
+                    const res=await boundedMinutesRead(signal=>supabase.rpc('replace_assembly_material_pdf',job.args).abortSignal(signal),
+                        new AbortController(),ASSEMBLY_MATERIAL_DEADLINE);
+                    if(res?.error&&/^(PT409|42501|22|23)/.test(res.error.code||'')){
+                        jobs.delete(row.id);
+                        if(current()){
+                            showToast(res.error.code==='PT409'?'다른 변경이 있습니다. 최신 자료를 확인해 주세요.':
+                                res.error.code==='42501'?'총회 자료 관리 권한을 확인해 주세요.':'교체하지 못했습니다. PDF 자료를 확인해 주세요.');
+                            await loadAssemblyMaterials();
+                        }
+                        return;
+                    }
+                    if(res?.data?.id!==row.id)throw Error('receipt');
+                    jobs.delete(row.id);
+                    if(current()){
+                        showToast(res.data.current?'정정본으로 교체했습니다.':'이후에 변경된 자료가 있습니다. 최신 자료를 확인해 주세요.');
+                        await loadAssemblyMaterials();
+                    }
+                }catch{
+                    if(current())showToast('교체 결과를 확인하지 못했습니다. 같은 버튼으로 다시 확인해 주세요.');
+                }finally{
+                    job.running=false;
+                    if(current())draw();
+                    else if(jobs.get(row.id)===job&&assemblyMaterialOwner()===owner&&assemblyMaterialsVisible()&&assemblyMaterialRows.has(row.id))
+                        void loadAssemblyMaterials();
+                }
+            };
+            button.addEventListener('click',()=>{
+                if(!allowed())return showToast('배포 설정을 먼저 저장해 주세요.');
+                if(jobs.has(row.id))return void run(jobs.get(row.id));
+                picker.value='';picker.click();
+            });
+            picker.addEventListener('change',async()=>{
+                const files=Array.from(picker.files||[]);picker.value='';
+                if(!files.length||!allowed()||jobs.has(row.id))return;
+                if(files.some(f=>!f.size||!/[.]pdf$/i.test(f.name.trim())))return showToast('비어 있지 않은 PDF를 선택해 주세요.');
+                const id=crypto.randomUUID(),paths=files.map((_,i)=>'minutes/'+owner.coopId+'/edition-'+id+'_'+i+'.pdf');
+                const args={p_id:row.id,p_request:id,p_prior:row.file_urls,p_scope:row.visibility,p_package:row.assembly_material_package_id||null,
+                    p_published:row.published_at||null,p_files:paths.map((p,i)=>'attachments/'+p+'?display_name='+encodeURIComponent(files[i].name.trim().normalize('NFC')))};
+                if(!await showConfirm((row.title||'총회 자료')+'의 첨부 전체를 선택한 PDF '+files.length+'개로 교체할까요?\n기존 파일은 내부에 보존됩니다.'))return;
+                if(!allowed()||jobs.has(row.id))return;
+                const job={args,paths,files,next:0,sent:false,running:false};jobs.set(row.id,job);
+                await run(job);
             });
         }
         function assemblyPublicationKey(owner,id) {
