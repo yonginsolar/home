@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.303 | 연도 전환 시 결산 연도와 예산 기본값 갱신 -->
+<!-- Version: v1.0.304 | 예산 변경 후 집행률·가용 잔액 갱신 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.303 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.304 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -1778,6 +1778,19 @@ const accBudgetConfig={
  },
  id:()=>accountingDataAuthorized && (canPerform('accounting.view')||canPerform('accounting.edit')) ? accountingReadIdentity() : '',
  year:()=>getDashboardYear(),
+ budgetChanged(year){
+   if(year!==getDashboardYear())return;
+   // Invalidate any snapshot taken before this commit, even if the reread fails.
+   const pendingRate=++operatingRateVersion;
+   const card=document.getElementById('accBudgetCard');
+   card.classList.remove('over');
+   document.getElementById('accRate').textContent='—';
+   const detail=document.getElementById('accRateDetail');
+   detail.textContent='예산 확인 중…';
+   return ()=>{
+     if(pendingRate===operatingRateVersion&&year===getDashboardYear())detail.textContent='최신 예산 확인 필요';
+   };
+ },
  async read(name,args,write=false){
    const owner=this.id();
    if(!owner||document.hidden||window.frameElement?.hidden)throw Error('inactive');
@@ -1794,8 +1807,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v3.js?v=cf-003d9043ae86384d18c02342f4712abf';
-   script.integrity='sha384-UJlzSt5cvHnyZphGBjGaYCf6sf3bgWBgUchuE3HYJ11MRXJdZtikTgDJRXRQUdAP';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v4.js?v=cf-9c28228e1fcd69e7973056afc710fcec';
+   script.integrity='sha384-6bSgj7FBfR1eJ2ZYnnVJHHA67JS2w3FEwhTzRSAR1XiCmwBl2+UussQoa/8V/4Mt';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);
@@ -9356,10 +9369,11 @@ function buildAccountingDashboardVatSummary(period, vatInValue, vatOutValue) {
     };
 } // End of buildAccountingDashboardVatSummary
 
-function clearAccountingOverview(failed=false) {
+let operatingRateVersion=0;
+function clearAccountingOverview(failed=false,resetRate=true) {
     accountingDashboardDisplayedKey='';
     vatSummaryState=null;
-    paintOperatingRate(null,getDashboardYear());
+    if(resetRate)paintOperatingRate(null,getDashboardYear());
     paintAccountingImports(null,!failed);
     for(const id of ['valTotalRev','valNetIncome','valRev','valOtherRev','valExp','valAst','valCash','valVat'])document.getElementById(id).textContent='—';
     document.getElementById('vatCardTitle').textContent='부가세';
@@ -9377,6 +9391,7 @@ function clearAccountingOverview(failed=false) {
 
 function paintOperatingRate(value,year){
     if(year!==getDashboardYear())return;
+    ++operatingRateVersion;
     const card=document.getElementById('accBudgetCard');
     const shown=value&&value.count!==0&&['confirmed','actual','pending'].every(k=>Number.isFinite(value[k]));
     card.hidden=!shown;
@@ -9444,14 +9459,14 @@ async function refreshAccountingImports(){
         await Promise.all(reads);
     }finally{retry.disabled=false;if(errorRetry)errorRetry.disabled=false;}
 }
-function paintAccountingTotals(s,year){
+function paintAccountingTotals(s,year,updateRate=true){
     const total=Number(s.revenue)+Number(s.other_revenue),net=total-Number(s.expense);
     document.getElementById('valTotalRev').textContent=total.toLocaleString('ko-KR')+'원';
     const node=document.getElementById('valNetIncome');
     node.textContent=(net>0?'+':'')+net.toLocaleString('ko-KR')+'원';
     node.dataset.sign=net<0?'loss':net>0?'gain':'even';
     document.getElementById('accNetLabel').textContent=(year===currentAccountingKstYear()?'올해':year+'년')+' 누적 당기순손익';
-    paintOperatingRate(s.operating_expense,year);
+    if(updateRate)paintOperatingRate(s.operating_expense,year);
     paintAccountingImports(s);
 }
 
@@ -9468,6 +9483,8 @@ async function refreshAccountingDashboardOnce() {
     const retry=document.getElementById('accountingDashboardRetry');
     const current=()=>selectedYear===getDashboardYear()&&owner===accountingReadIdentity()&&accountingDataAuthorized&&!controller.signal.aborted;
     if(accountingDashboardDisplayedKey!==key)clearAccountingOverview();
+    // A later budget edit may repaint just this card before the dashboard returns.
+    const initialRateVersion=operatingRateVersion;
     retry.hidden=true;
     if (otherRevenueEl) otherRevenueEl.innerText = '조회 중';
     let summary;
@@ -9483,7 +9500,7 @@ async function refreshAccountingDashboardOnce() {
         summary=data;
     } catch (error) {
         if (current()) {
-            clearAccountingOverview(true);
+            clearAccountingOverview(true,initialRateVersion===operatingRateVersion);
             otherRevenueEl.textContent=error?.code==='ERP_READ_TIMEOUT'?'조회 지연':'조회 실패';
 
             retry.hidden=false;
@@ -9516,7 +9533,7 @@ async function refreshAccountingDashboardOnce() {
 
     // UI 반영
     accountingImportDay=todayKst;
-    paintAccountingTotals(summary,selectedYear);
+    paintAccountingTotals(summary,selectedYear,initialRateVersion===operatingRateVersion);
     document.getElementById("valRev").innerText = Number(summary.revenue || 0).toLocaleString() + '원';
     if (otherRevenueEl) {
         const otherRevenue = summary.other_revenue;
