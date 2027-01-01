@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.302 | 보험료 납부와 급여 지원금 기준 일치 -->
+<!-- Version: v1.0.303 | 연도 전환 시 결산 연도와 예산 기본값 갱신 -->
 <html>
 <head>
 <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
@@ -201,7 +201,7 @@
     root.CoopApprovalPayoutRecovery=Object.freeze({send,read,normalizeIds});
 })(typeof window==='undefined'?globalThis:window);
   </script>
-  <script>console.log('[Version] v1.0.302 | accounting.html');</script>
+  <script>console.log('[Version] v1.0.303 | accounting.html');</script>
   <script src="/erp/erp_read_write_deadline_v1_1.js?v=cf-1db64c6d743e656c3f155b21b87be150" integrity="sha384-IjSP9uLI/3b4fVMYOf6f/iMIM1L0IhNph7rOdMTs/6IuQ5IqlIfPjND5gh8SBxGN" crossorigin="anonymous"></script>
   <script src="/erp/accounting_reclass_bulk_v1_2.js?v=cf-266d453f103e1c56da5ecaa45af51645" integrity="sha384-Ho7tcbZ2cjB/xBOZ7Alje4SuCzJpRth1z7IvmwKRFg4nRLKNXZ9zVERxdVoxibNP" crossorigin="anonymous"></script>
   <script src="/erp/accounting_recovery_safety_v1_1_1.js?v=cf-dede769c7f7e2ea76f1db58f865229e2" integrity="sha384-ROaErlE+PqQYoq6dCcZBGV40/iLRUtMCpGtSMvku56ohqOsGeR/l3qk19A0chFV6" crossorigin="anonymous"></script>
@@ -841,7 +841,7 @@
 
                 <div class="mb-3">
                   <label class="small text-muted">적요</label>
-                  <input type="text" class="form-control ime-kr" id="prepayDesc" placeholder="예: 알리고 2026-02 사용분">
+                  <input type="text" class="form-control ime-kr" id="prepayDesc" placeholder="예: 알리고 2월 사용분">
                 </div>
 
                 <button class="btn btn-primary w-100" type="button" data-ledger-action="prepay" onclick="submitPrepayDeduction()">선급금 차감 처리</button>
@@ -1794,8 +1794,8 @@ function loadAccBudget(){
  if(window.AccBudget)return Promise.resolve(window.AccBudget);
  return accBudgetAsset ||= new Promise((resolve,reject)=>{
    const script=document.createElement('script');
-   script.src='/erp/accounting_budget_v2.js?v=cf-fea6c60e6cc020a8df3c2739449a4940';
-   script.integrity='sha384-Sb5HYQ1LJz3yZ5VOAsk/uM/xlBSPfr/RjBguttqvy/130V/H/ZfPkZQNq1UzXHej';script.crossOrigin='anonymous';
+   script.src='/erp/accounting_budget_v3.js?v=cf-003d9043ae86384d18c02342f4712abf';
+   script.integrity='sha384-UJlzSt5cvHnyZphGBjGaYCf6sf3bgWBgUchuE3HYJ11MRXJdZtikTgDJRXRQUdAP';script.crossOrigin='anonymous';
    script.onload=()=>resolve(window.AccBudget);
    script.onerror=()=>{accBudgetAsset=null;script.remove();reject(Error('load'));};
    document.head.append(script);
@@ -1881,6 +1881,7 @@ function selectAccountingHash(){
 }
 window.addEventListener('hashchange',()=>{if(accountingDataAuthorized)selectAccountingHash();});
 accountTabs.addEventListener('shown.bs.tab',e=>{
+    resumeAccountingYear(true);
     alignAccountingTabs(e.target);
     const id=e.target.dataset.bsTarget?.slice(1);
     if(/^#tab[A-Za-z]+$/.test(location.hash)&&location.hash!=='#'+id)history.replaceState(history.state,'','#'+id);
@@ -3133,14 +3134,12 @@ window.onload = async function() {
     document.getElementById('receivableOutDate').value = todayKst;
     document.getElementById('receivableUseMonth').value = formatAccountingKstMonth(today);
 
+    bindAccountingEntryDay(todayKst);
     // 보고서 연도 옵션 생성
     const yearSel = document.getElementById("reportYearSelect");
-    const currentYear = Number(todayKst.slice(0, 4));
-    for (let y = currentYear; y >= currentYear - 2; y--) {
-        const opt = document.createElement("option");
-        opt.value = y; opt.text = y + "년"; yearSel.add(opt);
-    }
+    syncAccountingReportYears();
     yearSel.addEventListener("change", () => {
+        yearSel.dataset.picked = '1';
         invalidateAccountingFeatureVisit();
         cancelAccountingRead('report');
         accountingReportSaveUI?.leave();
@@ -3204,10 +3203,13 @@ window.onload = async function() {
         const pane=document.querySelector('.tab-content.no-print > .tab-pane.active')?.id;
         loadEntryPane(pane ? '#'+pane : '');
     }
+    window.addEventListener('focus', () => resumeAccountingYear());
+    document.addEventListener('visibilitychange', () => resumeAccountingYear());
     // The overview is visible, but never holds the entry form or the requested tax panel.
     requestAnimationFrame(()=>{if(accountingDataAuthorized&&!window.frameElement?.hidden)void refreshDashboard().catch(()=>{});});
     window.ErpWorkspaceResume.register({modules:['accounting'], refreshWhenDirty:()=>['tabBudget','tabPlantPnl','tabHistory','tabStatements','tabTaxes','tabMoney'].some(id=>document.getElementById(id)?.classList.contains('active')), refresh:async () => {
         const pane = document.querySelector('.tab-content.no-print > .tab-pane.active')?.id;
+        if (pane && pane !== 'tabForm') resumeAccountingYear(true);
         if (pane === 'tabHistory') await loadHistory();
         else if (pane==='tabBudget'||pane==='tabPlantPnl') await openAccBudget(pane);
         else if (pane === 'tabStatements') await openFinancialStatements();
@@ -5548,8 +5550,9 @@ async function openDurunuriSupportModal() {
     if (!canPerform('accounting.edit')) return showAlert('수정 권한이 없습니다.');
     const sourceEl = document.getElementById('durunuriSourceMonth');
     const applyEl = document.getElementById('durunuriApplyMonth');
-    if (sourceEl && !sourceEl.value) {
+    if (sourceEl && (!sourceEl.value || !sourceEl.dataset.opened)) {
         sourceEl.value = addAccountingMonths(formatAccountingKstMonth(new Date()), -1);
+        sourceEl.dataset.opened = '1';
     }
     if (applyEl && sourceEl) {
         applyEl.value = sourceEl.value;
@@ -9283,6 +9286,58 @@ async function submitCardCashback() {
 
 // 3. 대시보드 새로고침
 // [수정] 대시보드 새로고침 (연도 선택값 기준 집계 복구)
+// Advance only untouched defaults. Imported transactions and work in progress keep their dates.
+let accountingEntryDay = '';
+function bindAccountingEntryDay(today) {
+    accountingEntryDay = today;
+    for (const id of ['erpForm','prepayMainPane','receivableMainPane']) {
+        const pane = document.getElementById(id);
+        const edited = () => { pane.dataset.periodEdited = '1'; };
+        pane.addEventListener('input',edited);
+        pane.addEventListener('change',edited);
+    }
+}
+function resumeAccountingEntryDay() {
+    const today = formatAccountingKstDate(), last = accountingEntryDay;
+    if (!last || last === today) return;
+    const field = id => document.getElementById(id);
+    const untouched = (id, ids) => !field(id).dataset.periodEdited && !ids.some(key=>field(key)?.value);
+    if (field('dateField').value === last && !accountingEntrySaveContext && !hasRetainedAccountingEntryDraft()
+        && untouched('erpForm',['inputAmount','inputDesc','displayAccount','hiddenItem','payerName'])
+        && field('smNorm').checked && !field('payMethod').checked) field('dateField').value = today;
+    for (const [prefix,dates,values] of [
+        ['prepay',['prepayInDate','prepayDate'],['prepayInAmount','prepayInDesc','prepaySupply','prepayVat','prepayExpenseAccount','prepayDesc']],
+        ['receivable',['receivableInDate','receivableOutDate'],['receivableSupply','receivableVat','receivableInDesc','receivableIncomeAccount','receivableOutAmount','receivableOutDesc']]
+    ]) {
+        const month = field(prefix+'UseMonth');
+        if (!untouched(prefix+'MainPane',[prefix+'VendorInput',...values])
+            || dates.some(id=>field(id).value !== last) || month.value !== last.slice(0,7)) continue;
+        for(const id of dates) field(id).value = today;
+        month.value = today.slice(0,7);
+    }
+    accountingEntryDay = today;
+}
+function syncAccountingReportYears() {
+    const sel = document.getElementById('reportYearSelect'), year = currentAccountingKstYear();
+    if (!sel || Number(sel.dataset.baseYear) === year) return false;
+    const previous = Number(sel.value);
+    const keep = previous && (sel.dataset.picked || previous !== Number(sel.dataset.baseYear));
+    const years = [year, year - 1, year - 2];
+    if (keep && !years.includes(previous)) years.push(previous);
+    sel.replaceChildren(...years.map(y => new Option(y + '년', String(y))));
+    sel.dataset.baseYear = String(year);
+    sel.value = String(keep ? previous : year);
+    return true;
+}
+function resumeAccountingYear(enteringTab = false) {
+    if (document.hidden || window.frameElement?.hidden || !accountingDataAuthorized || !accountingReadIdentity()) return;
+    resumeAccountingEntryDay();
+    if (!syncAccountingReportYears()) return;
+    // Tab entry already reads the active budget. Don't issue a second request.
+    accountingDashboardRead?.abort();
+    clearAccountingOverview();
+    void refreshDashboard(!enteringTab);
+}
 function getDashboardYear() {
     const selected = Number(document.getElementById("reportYearSelect")?.value);
     if (Number.isFinite(selected) && selected > 1900) return selected;
@@ -9476,8 +9531,9 @@ async function refreshAccountingDashboardOnce() {
     return true;
 } // End of refreshAccountingDashboardOnce
 
-async function refreshDashboard() {
-    window.AccBudget?.invalidate();
+async function refreshDashboard(invalidateBudget = true) {
+    syncAccountingReportYears();
+    if (invalidateBudget) window.AccBudget?.invalidate();
     if (accountingDashboardRefreshPromise) {
         accountingDashboardRefreshQueued = true;
         return accountingDashboardRefreshPromise;
@@ -10591,6 +10647,8 @@ function resetAccountingFormAfterSave() {
     clearInvoiceSplit();
     const wasAdvanced = document.getElementById("advModeToggle").checked;
     document.getElementById("erpForm").reset();
+    document.getElementById('dateField').value = formatAccountingKstDate();
+    delete document.getElementById('erpForm').dataset.periodEdited;
     document.getElementById("advModeToggle").checked = wasAdvanced;
     toggleAdvancedMode();
     document.getElementById("smNorm").checked = true;

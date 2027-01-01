@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.250
+Version: v1.0.251
+Change: 2027-01-01 - 근태/포상 잔액과 급여·급여대장 기본 월을 한국 날짜에 맞춰 갱신.
 Change: 2027-01-01 - 경영 지원 통계의 한국 기준 기안월과 급여 귀속월 구분, 급여 결의 중복 제외·실물결재완료 일반지출 포함.
 Change: 2026-12-31 - 전원 확정 시 급여 회계 반영·미지급 정정 및 지급 상태.
 Change: 2026-12-27 - 증명서 날짜·근무기간과 미리보기 준비 통일.
@@ -19,7 +20,7 @@ Change: 2026-12-27 - 새 부서의 상위 부서 선택 유지 및 조직도에�
   <script src="/erp/workspace_boot_v1_0_8.js?v=cf-488e79c27b63275dfaba57adf8c40d4f" integrity="sha384-CDYP2L/5DPf3vsEopPDCyw7mCmPjhvQj528RbBpdEnIHB5BWjaQGM9jyrUmlfI8z" crossorigin="anonymous"></script>
   <script src="/erp/workspace_resume.js?v=cf-6941ad047aaa29b282899d200b3d7882" integrity="sha384-vu38vtfuh5PuBtuO68GWko0iqFAH1o7zOds+6qiZzZSh7Yx2LQaeXFZVnYltTpEs" crossorigin="anonymous"></script>
 <meta name="erp-security-revision" content="20261004.2">
-  <script>console.log('[Version] v1.0.250 | admin_employee.html');</script>
+  <script>console.log('[Version] v1.0.251 | admin_employee.html');</script>
   <script src="/erp/erp_read_write_deadline_v1.js?v=20261208-payment-result-1" integrity="sha384-QHzci1XDyP1n/JHNOyjY8k7zjNG89H+TQesvExe7KNmsNqaiShG2haOaV8kjEhpd" crossorigin="anonymous"></script>
   <script src="contract_followup.js?v=cf-8d56a13011fea580c9d2f0cfe80e1db1" integrity="sha384-Hn0wGQ9AOCAgdPp4wBSF1htCFMPJV0SKqisGFbP+o5GjG3SE8dUKBvMYqXFGkynN" crossorigin="anonymous" defer></script>
   <link rel="stylesheet" href="ai_connection.css?v=1.3.0">
@@ -1279,6 +1280,10 @@ const EMPLOYEE_DETAIL_DRAFT_IDS = ['editName','editMemberId','editPhone','editEm
 const employeeDetailDraftBaseline = new Map();
 let employeeDetailDiscardPending = false, employeeDetailDiscardAllowed = false;
 let employeeSalarySelectedMonth = '', employeeLeaveSaveInFlight = false;
+let employeeSalaryMonthPicked = false, employeeLedgerMonthPicked = false;
+function defaultEmployeePayrollMonth() {
+    return employeeSalaryMonthPicked && employeeSalarySelectedMonth || formatAdminEmployeeKstMonth();
+}
 let employeeRateReview = null;
 let currentPayrollContractContext = null;
 function employeeDetailDraftValue(element) {
@@ -1322,13 +1327,23 @@ function isEmployeeDetailSaving() {
         || (typeof reqIssueCert !== 'undefined' && reqIssueCert._inFlight)
         || (typeof payrollImportBatchController !== 'undefined' && payrollImportBatchController?.busy());
 }
+function currentLeaveTabEntry() {
+    return employeeDetailTabLoads.get(`${getHrSettingsOwner()}|${String(currentEmpId || '')}|${employeeDetailRevision}|tabLog|`);
+}
+function refreshHeldLeaveDay() {
+    if (document.hidden || window.frameElement?.hidden || !isEmployeeDetailTabVisible('tabLog')
+        || !currentEmpId || isEmployeeDetailSaving()) return;
+    const entry = currentLeaveTabEntry();
+    if (entry?.ready && entry.day !== formatAdminEmployeeKstDate(new Date())) return ensureEmployeeLeaveTab();
+}
+document.addEventListener('visibilitychange', refreshHeldLeaveDay);
+window.addEventListener('focus', refreshHeldLeaveDay);
 function syncEmployeeLeaveApplyState() {
     const extraFields=document.getElementById('extraLeaveInputs');
     if(extraFields)extraFields.disabled=employeeLeaveSaveInFlight;
     const button = document.getElementById('employeeLeaveApplyBtn');
     if (!button || !isEmployeeDetailTabVisible('tabLog')) return;
-    const key = `${getHrSettingsOwner()}|${String(currentEmpId || '')}|${employeeDetailRevision}|tabLog|`;
-    const entry = employeeDetailTabLoads.get(key), busy = isEmployeeDetailSaving();
+    const entry = currentLeaveTabEntry(), busy = isEmployeeDetailSaving();
     const ready = entry?.ready === true && entry.viewState === 'ready';
     const hasUnconfirmedExtra=!!extraLeavePendingForEmployee();
     const extraUnavailable = ready && (document.getElementById('logType')?.value === 'extra'||hasUnconfirmedExtra) && !extraLeaveAccess;
@@ -1423,6 +1438,7 @@ function changeEmployeeSalaryMonth(event) {
     const current = () => !!empId && empId === currentEmpId && revision === employeeDetailRevision
         && isHrSettingsContextCurrent(owner) && isEmployeeDetailTabVisible('tabSalary') && employeeSalaryInputMonth() === requestedMonth;
     requestEmployeeDetailDiscard(() => {
+        employeeSalaryMonthPicked = true;
         employeeSalarySelectedMonth = requestedMonth;
         void ensureEmployeeDetailTab('tabSalary', {force:true});
     }, {tabId:'tabSalary',isCurrent:current,onCancel:()=>{
@@ -1774,6 +1790,13 @@ function ensureEmployeeDetailTab(tabId, {force = false, allowBusy = false} = {})
     if (!allowBusy && isEmployeeDetailSaving()) { syncEmployeeSalaryMonthUi(); return Promise.resolve(); }
     const owner = getHrSettingsOwner(), empId = String(currentEmpId || ''), revision = employeeDetailRevision;
     if (!owner || !empId) { syncEmployeeSalaryMonthUi('idle'); return Promise.resolve(); }
+    if (!force && !employeeSalaryMonthPicked && employeeSalaryInputMonth() === employeeSalarySelectedMonth
+        && !hasUnsavedEmployeeDetailTab(tabId) && !employeeSalaryTabEntry()?.pending) {
+        const nowMonth = defaultEmployeePayrollMonth();
+        if (nowMonth !== employeeSalarySelectedMonth) {
+            document.getElementById('salaryMonth').value = employeeSalarySelectedMonth = nowMonth;
+        }
+    }
     const month = employeeSalarySelectedMonth;
     if (!month) {renderEmployeeSalaryReadState(null,'idle');return Promise.resolve();}
     const key = `${owner}|${empId}|${revision}|${tabId}|${month}`;
@@ -1983,7 +2006,8 @@ function ensureEmployeeLeaveTab({force = false, allowBusy = false} = {}) {
     let entry = employeeDetailTabLoads.get(key);
     if (entry?.pending) return entry.pending;
     if (!entry) { entry = {ready:false,pending:null,readRevision:0,resume:false}; employeeDetailTabLoads.set(key, entry); }
-    const cached = entry.ready && !force ? entry.result : null;
+    const day = formatAdminEmployeeKstDate(new Date());
+    const cached = entry.ready && entry.day === day && !force ? entry.result : null;
     const readRevision = ++entry.readRevision, controller = new AbortController();
     const isOwned = () => owner === getHrSettingsOwner() && empId === String(currentEmpId || '') && revision === employeeDetailRevision;
     const isMine = () => employeeDetailTabLoads.get(key) === entry && entry.readRevision === readRevision;
@@ -2013,6 +2037,8 @@ function ensureEmployeeLeaveTab({force = false, allowBusy = false} = {}) {
                 timer = setTimeout(() => { if (isMine()) entry.timedOut = true; controller.abort(); }, 15000);
             })]);
             if (!isCurrent() || !result) return false;
+            if (day !== formatAdminEmployeeKstDate(new Date())) throw new Error('LEAVE_DAY_CHANGED');
+            entry.day = day;
             currentEmployeeLeaveSnapshot = result.snapshot;
             document.getElementById('displayLeaveRemain').innerText = window.LeaveLedger?.formatLeaveBalance?.(
                 result.snapshot.effectiveRemainDays,result.snapshot.workBasis?.day_minutes)||'—';
@@ -4082,8 +4108,8 @@ document.addEventListener('DOMContentLoaded', async function bootHrEmployee() {
     loadingModal = new bootstrap.Modal(document.getElementById('loadingModal'));
     ledgerModal = new bootstrap.Modal(document.getElementById('ledgerModal'));
     document.getElementById('ledgerModal').addEventListener('hide.bs.modal',cancelEmployeeLedgerRead);
-    document.getElementById('ledgerMonth').addEventListener('input',cancelEmployeeLedgerRead);
-    document.getElementById('ledgerMonth').addEventListener('change',cancelEmployeeLedgerRead);
+    document.getElementById('ledgerMonth').addEventListener('input',()=>{employeeLedgerMonthPicked=true;cancelEmployeeLedgerRead();});
+    document.getElementById('ledgerMonth').addEventListener('change',()=>{employeeLedgerMonthPicked=true;cancelEmployeeLedgerRead();});
     window.addEventListener('storage',event=>{
         if(event.key===null||event.key.startsWith('coop.accounting.approval-followup.result.v1:'))paintEmployeeDurunuriResult();
     });
@@ -5151,7 +5177,7 @@ function resetPayrollImportValidationUi() {
 function resetPayrollImportState(options = {}) {
     getPayrollImportBatchController().clear();
     const keepMonth = options?.keepMonth === true;
-    const defaultMonth = employeeSalarySelectedMonth || formatAdminEmployeeKstMonth();
+    const defaultMonth = defaultEmployeePayrollMonth();
     payrollImportState = {
         fileName: '',
         sheetName: '',
@@ -8137,7 +8163,7 @@ async function openDetail(u, rosterOpener = null) {
     document.getElementById('tabInsuranceStatus').open = false;
     window.HrInsuranceStatus?.suspend(document.getElementById('employeeInsuranceStatus'));
     window.SunVillageTotalManagerAdmin?.select(currentEmpId);
-    document.getElementById('salaryMonth').value = employeeSalarySelectedMonth ||= formatAdminEmployeeKstMonth();
+    document.getElementById('salaryMonth').value = employeeSalarySelectedMonth = defaultEmployeePayrollMonth();
     document.getElementById('logType').value = '지급';
     document.getElementById('logValue').value = '';
     document.getElementById('logReason').value = '';
@@ -8353,7 +8379,10 @@ document.getElementById('empTab').addEventListener('hidden.bs.tab', event => {
     interruptEmployeeDetailTabReads(event.target.getAttribute('href')?.slice(1));
 });
 document.getElementById('detailModal').addEventListener('shown.bs.modal', () => {
-    activateEmployeeDetailTab(document.querySelector('#empTab .nav-link.active'));
+    // A tab selected during the opening transition has already started its own read.
+    const link=document.querySelector('#empTab .nav-link.active'), tab=link?.getAttribute('href');
+    if ((tab==='#tabSalary' && employeeSalaryTabEntry()) || (tab==='#tabLog' && currentLeaveTabEntry())) return;
+    activateEmployeeDetailTab(link);
 });
 bindEmployeeInfoResume();
 bindHrCalendarResume();
@@ -9184,29 +9213,29 @@ async function loadSalaryData({readContext} = {}) {
         return;
     }
 
-    // The selected employee/month's payroll row and unpaid leave do not depend on asset loading.
-    const startDate = month + '-01T00:00:00+09:00';
-    const nextMonthStart = addAdminEmployeeSalaryMonths(month, 1) + '-01T00:00:00+09:00';
-    const unpaidQuery = _supabase.from('ref_approval')
-        .select('amount, doc_type, status')
-        .eq('coop_id', getAdminEmployeeScopedCoopId())
-        .eq('drafter_id', empId)
-        .in('status', ['완료', '가승인'])
-        .or('doc_type.ilike.%무급%,doc_type.ilike.%생리%,doc_type.ilike.%결근%')
-        .gte('created_at', startDate)
-        .lt('created_at', nextMonthStart);
+    // A request can precede its leave month. Share the employee-scoped read with workday defaults.
+    const readPayrollLeave = async saved => {
+        const types = ['doc_type.ilike.%무급%','doc_type.ilike.%생리%','doc_type.ilike.%결근%'];
+        if (!saved) types.push('doc_type.ilike.휴가%');
+        const query = _supabase.from('ref_approval')
+            .select('id,doc_type,title,content,created_at,amount,status,leave_snapshot')
+            .eq('coop_id', getAdminEmployeeScopedCoopId()).eq('drafter_id', empId)
+            .in('status', ['완료','가승인','증빙확인중','실물결재대기','실물결재완료'])
+            .or(types.join(',')).not('doc_type','ilike','취소휴가%');
+        const result = await scoped(query);
+        if (result.error || !Array.isArray(result.data)) throw result.error || Error('UNPAID_READ_FAILED');
+        return result.data;
+    };
     const scoped=request=>window.ERPReadDeadline.query(request,readContext?.signal);
-    let saved,unpaidDocs,contractBasis,contractDefaults,recentWorkDescription,previousMeal,adjustedSalary,supportMap;
+    let saved,unpaidDays=0,contractBasis,contractDefaults,recentWorkDescription,previousMeal,adjustedSalary,supportMap;
     let workMetaDefaults={baseWeekdays:0,holidayDays:0,leaveDays:0,workDays:0,workHours:0},workMetaDefaultsAvailable=true;
     try{
-        const [,payroll,unpaid]=await Promise.all([
+        const [,payroll]=await Promise.all([
             employeeFeatureAssets('ContractPayroll','PayrollTaxTable',...(!isHrWorkforceLiteProfile()?['PayrollDurunuriModule']:[])),
-            getAdminEmployeePayrollRows(empId,month,month,readContext),scoped(unpaidQuery)
+            getAdminEmployeePayrollRows(empId,month,month,readContext)
         ]);
         if(!isCurrent()||!draftUntouched())return false;
-        if(unpaid.error || !Array.isArray(unpaid.data))throw unpaid.error || Error('UNPAID_READ_FAILED');
         saved=payroll[0]||null;
-        unpaidDocs=unpaid.data;
         const basisRead=(async()=>{
             if(saved)return saved.contract_snapshot||null;
             const {data,error}=await scoped(_supabase.rpc('erp_contract_payroll_basis',{p_emp_id:String(empId),p_year_month:month}));
@@ -9231,13 +9260,21 @@ async function loadSalaryData({readContext} = {}) {
             readContext.salarySupport=salarySupport;
             void readEmployeeMonthTeam(month,readContext);
         }
-        const [basis,workMeta,prior,support]=await Promise.all([
+        const [basis,workMeta,prior,support,leaveDocs]=await Promise.all([
             basisRead,
             saved?null:buildAdminEmployeeSalaryWorkMetaDefaults(month,readContext).then(data=>({data}),error=>({error})),
             saved?[]:getAdminEmployeePayrollRows(empId,addAdminEmployeeSalaryMonths(month,-119),addAdminEmployeeSalaryMonths(month,-1),readContext),
-            salarySupport
+            salarySupport,readPayrollLeave(saved)
         ]);
         if(!isCurrent()||!draftUntouched())return false;
+        const range = getAdminEmployeeMonthDateRange(month);
+        for (const doc of leaveDocs) {
+            const type=String(doc.doc_type||'').trim();
+            if (type.startsWith('취소휴가')) continue;
+            const days=calculateAdminEmployeeLeaveDaysInMonth(doc,range);
+            if (workMeta?.data && window.LeaveLedger.isLeaveDocType(type)) workMeta.data.leaveDays += days;
+            if (/무급|생리|결근/.test(type) && ['완료','가승인','실물결재완료'].includes(doc.status)) unpaidDays+=days;
+        }
         contractBasis=basis;
         contractDefaults=ContractPayroll.defaults(basis);
         if (!saved && (basis?.manual_after_resignation ||
@@ -9262,9 +9299,8 @@ async function loadSalaryData({readContext} = {}) {
         setEmployeeDetailTabState('tabSalary','error');return false;
     }
 
-    if (unpaidDocs && unpaidDocs.length > 0) {
-        let totalUnpaidDays = 0;
-        unpaidDocs.forEach(d => totalUnpaidDays += Number(d.amount));
+    if (unpaidDays > 0) {
+        const totalUnpaidDays = roundAdminEmployeeWorkMetric(unpaidDays);
         alertBox.innerHTML = `
             <div class="alert alert-danger d-flex align-items-center mb-0" role="alert">
                 <div class="me-3 fs-2">⚠️</div>
@@ -9673,7 +9709,14 @@ function parseAdminEmployeeDotDate(value) {
 }
 
 function calculateAdminEmployeeLeaveDaysInMonth(doc, monthRange) {
-    if (!window.LeaveLedger || !window.LeaveLedger.isLeaveDocType(doc?.doc_type)) return 0;
+    const ledger=window.LeaveLedger;
+    if (!ledger || !monthRange) return 0;
+    const inMonth = date => date >= monthRange.startIso && date <= monthRange.endIso;
+    if (ledger.getLeaveSnapshotItems(doc).length) {
+        const rows=ledger.getLeaveAllocationRows(doc).filter(row=>row._leave_start_iso);
+        if (rows.length) return roundAdminEmployeeWorkMetric(rows.reduce((sum,row) =>
+            sum + (inMonth(row._leave_start_iso) ? row._leave_amount : 0),0));
+    }
     const safeAmount = roundAdminEmployeeWorkMetric(doc?.amount);
     if (!(safeAmount > 0)) return 0;
 
@@ -9689,11 +9732,11 @@ function calculateAdminEmployeeLeaveDaysInMonth(doc, monthRange) {
         }
     }
 
-    const startIso = String(window.LeaveLedger.getLeaveStartIso(doc) || '').trim();
-    if (startIso && startIso.slice(0, 7) === `${monthRange.year}-${String(monthRange.monthIndex + 1).padStart(2, '0')}`) {
-        return safeAmount;
-    }
-    return 0;
+    const meta=ledger.getLeaveSnapshotMeta(doc);
+    // Only undated legacy notices use their original KST request month.
+    const startIso=ledger.getLeaveStartIso({...doc,start_date:meta?.start_date||meta?.range?.start_date||doc.start_date})
+        || formatAdminEmployeeKstDate(doc.created_at);
+    return inMonth(startIso) ? safeAmount : 0;
 }
 
 async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth, readContext = null) {
@@ -9715,18 +9758,13 @@ async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth, readContext =
     }
 
     const scoped=request=>readContext?window.ERPReadDeadline.query(request,readContext.signal):request;
-    const [holidayRes, officialHolidayRes, leaveDocs] = await Promise.all([
+    const [holidayRes, officialHolidayRes] = await Promise.all([
         scoped(scopeEmployeeTenant(_supabase.from('ref_calendar').select('id,start_date,end_date,recurrence,type'))
             .eq('type', 'holiday')),
         scoped(_supabase.from('ref_public_holidays')
             .select('id,holiday_date')
             .gte('holiday_date', formatAdminEmployeeIsoDateFromParts(monthRange.start))
-            .lte('holiday_date', formatAdminEmployeeIsoDateFromParts(monthRange.end))),
-        window.LeaveLedger.fetchLeaveApprovals(_supabase, currentEmpId, {
-            statuses: ['완료', '가승인', '증빙확인중', '실물결재대기', '실물결재완료'],
-            columns: 'id,doc_type,title,content,amount,status,drafter_id,leave_snapshot',
-            coopId: getAdminEmployeeScopedCoopId(),signal:readContext?.signal
-        })
+            .lte('holiday_date', formatAdminEmployeeIsoDateFromParts(monthRange.end)))
     ]);
 
     if (holidayRes.error) {
@@ -9749,13 +9787,10 @@ async function buildAdminEmployeeSalaryWorkMetaDefaults(yearMonth, readContext =
 
     const baseWeekdays = countAdminEmployeeWeekdaysInRange(activeRange.start, activeRange.end);
     const holidayDays = countAdminEmployeeHolidayWeekdays(holidayEntries, monthRange, activeRange);
-    const leaveDays = roundAdminEmployeeWorkMetric((Array.isArray(leaveDocs) ? leaveDocs : []).reduce((sum, doc) => {
-        return sum + calculateAdminEmployeeLeaveDaysInMonth(doc, monthRange);
-    }, 0));
     const workDays = Math.max(0, roundAdminEmployeeWorkMetric(baseWeekdays - holidayDays));
     const workHours = Math.max(0, roundAdminEmployeeWorkMetric(workDays * 8));
 
-    return { baseWeekdays, holidayDays, leaveDays, workDays, workHours };
+    return { baseWeekdays, holidayDays, leaveDays:0, workDays, workHours };
 }
 
 function buildAdminEmployeeSalaryWorkMetaSummary(workMeta) {
@@ -10200,6 +10235,8 @@ function formatAdminEmployeeLeaveDocType(docOrType) {
 
 
 async function showAdminLeaveDetail() {
+    const refresh = refreshHeldLeaveDay();
+    if (refresh && !await refresh) return;
     if (!currentEmpId) return showAlert('직원을 먼저 선택해주세요.');
     const el = document.getElementById('adminLeaveDetailModal');
     if (!el || !adminLeaveDetailModal || !window.EmployeeLeaveReport) return;
@@ -10655,6 +10692,8 @@ async function applyBulkLeaveAdjustment() {
 } // End of applyBulkLeaveAdjustment
 
 async function saveLog() {
+    // A previous-day balance must be reviewed before posting a new adjustment.
+    if (refreshHeldLeaveDay() || !currentLeaveTabEntry()?.ready) return;
     if(document.getElementById('logType').value==='extra'||extraLeavePendingForEmployee())return saveExtraLeave();
     if (isEmployeeDetailSaving() || !currentEmpId) return;
     const empId = currentEmpId, revision = employeeDetailRevision, owner = getHrSettingsOwner();
@@ -11102,6 +11141,7 @@ async function fetchCompletedSalaryApprovalForMonth(ym, signal) {
 function openLedgerModal() {
     return openEmployeeTool('ledger',['SalaryLedgerModule',...(!isHrWorkforceLiteProfile() ? ['PayrollDurunuriModule'] : [])],() => {
         cancelEmployeeLedgerRead();
+        if (!employeeLedgerMonthPicked) document.getElementById('ledgerMonth').value = formatAdminEmployeeKstMonth();
         ledgerModal.show();
     });
 }
