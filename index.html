@@ -2,7 +2,7 @@
 <!-- Mobile presentation revision: 20261026.1 — shared banner geometry, compact controls. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.238
+Version: v1.0.239
 Change: 2026-12-28 - 같은 홈페이지의 전체 주소로 지정한 기본 가입 링크에도 조합별 가입 화면 적용.
 Change: 2026-12-23 - 조합별 가입 경로 확인 후 가입 버튼 활성화.
 Change: 2026-12-21 - 공지 첨부파일 원본 이름으로 내려받기.
@@ -6428,7 +6428,7 @@ function loadHomeNoticeAssets() {
             });
         };
         homeNoticeAssets = Promise.allSettled([
-            load('/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1', 'sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa', () => !!window.CoopPrivateFiles),
+            load('/shared/private_files_v1_1.js?v=cf-8330c9579b85b0c4f23427dcb316fff6', 'sha384-LK+72iGuqatMxjodUTxa5Apm5Tj2HqH6jgVCbNfiUqJZ7F1VM3rgnuKExRlcsvkf', () => !!window.CoopPrivateFiles),
             load('/shared/notice_attachments_v3.js?v=cf-bf225afb6f597564459d0498d11f4e0f',
                 'sha384-gVtGPXvpq8yNUeODHsetg3sxHLHgF7UukicSPL0iEUKOq+EFFpeGuB1/nTE9876W', () => !!window.NoticeAttachments),
             load('/notice_modal_v3_live.js?v=cf-7f7404f4b53f4337d8d677bd1c02b48e',

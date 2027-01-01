@@ -1,9 +1,9 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.247 | 예산 등록 전 기안한 지출의 연결·결재 잔액 갱신 -->
+<!-- Version: v1.2.248 | 파일 열람 및 미리보기 호환성 -->
 <html lang="ko">
 <head>
-<script defer src="/shared/private_files_v1.js?v=cf-5ec3b3091c12cb244fb262d3edcc72f1" integrity="sha384-a/2n5vVCS+bt/+jV0Ae6mqob/aIyO+m9TXRKNGYAroQKMYsrLB+3XmWfhdKErlBa" crossorigin="anonymous"></script>
+<script defer src="/shared/private_files_v1_1.js?v=cf-8330c9579b85b0c4f23427dcb316fff6" integrity="sha384-LK+72iGuqatMxjodUTxa5Apm5Tj2HqH6jgVCbNfiUqJZ7F1VM3rgnuKExRlcsvkf" crossorigin="anonymous"></script>
     <script src="/shared/scroll_boundary.js?v=cf-776172fb6562d1769980d962f05c3269" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
   <meta name="erp-query-controls-revision" content="20261023.1">
   <script src="/shared/coop_dialog_v1_1.js?v=cf-7dc8fc29b4223e0100f5ee3628708333" integrity="sha384-tCpWFdciV61dadwPTtfT+U592nZW7YH8aTnSZPRUCI1CFUcPapI9LhOD3cewIuDE" crossorigin="anonymous"></script>
@@ -58,7 +58,7 @@
   <script src="approval_rich_editor.js?v=20260416-5"></script>
   <script src="insurance_payment.js?v=1.0.0"></script>
   <script src="approval_permission_request.js?v=cf-c8a03643d81a4b0ad3cfbf2b4f3723ba" integrity="sha384-qxT2YkuVhYzO+whAYa8WeuUoub01BrKlWTc520610qGZ/i9LobQ6Zesndw3RDQRy" crossorigin="anonymous"></script>
-  <script src="workflow_assets_meeting_v5.js?v=cf-26ee2225c81858ae176ced2c76987db2" integrity="sha384-ulOcMqdGhOzulGxB/3Midps0WxLdbEPr40sNKKPalN4OvIZfYSmg91rBDovCPCn9" crossorigin="anonymous"></script>
+  <script src="workflow_assets_meeting_v6.js?v=cf-240ab28328447054b9d39503407f57d2" integrity="sha384-1Ps+45qCaewnBY3TEKVkSZOUYy+tFWMQK3wWQAaO7CMaX39Ds8wdG21FCycb74V6" crossorigin="anonymous"></script>
   <style>.permission-request-mode #btnSaveApprovalDraft, .permission-request-mode #divProxyTarget { display:none; } #permissionRequestPanel { word-break:keep-all; overflow-wrap:break-word; } .permission-request-rights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; } #btnSubmit,#btnSubmitFromPreview { min-width:8rem; } @media(max-width:575.98px) { .permission-request-rights { grid-template-columns:1fr; } }</style>
 
   <style>
@@ -11237,11 +11237,11 @@ function extractDisplayFileName(rawRef, fallback = '첨부파일') {
     const ref = parseStorageObjectRef(rawRef);
     if (ref) {
         const display = String(ref.downloadName || '').trim();
-        if (display) return display;
+        if (display && display !== 'true') return display;
         const leaf = String(ref.path || '').split('/').pop() || '';
-        const decodedLeaf = decodeURIComponent(leaf);
-        const withoutUuidPrefix = decodedLeaf.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i, '');
-        return String(withoutUuidPrefix || decodedLeaf || fallback);
+        // URL paths were decoded by parseStorageObjectRef. Stored keys are literal.
+        const withoutUuidPrefix = leaf.replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i, '');
+        return String(withoutUuidPrefix || leaf || fallback);
     }
     try {
         const asUrl = new URL(String(rawRef || ''));
