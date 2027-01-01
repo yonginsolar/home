@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.0.307 | 파일 열람 및 미리보기 호환성 -->
+<!-- Version: v1.0.308 | 지출 영수증 재시도 -->
 <html>
 <head>
 <script defer src="/shared/private_files_v1_1.js?v=cf-8330c9579b85b0c4f23427dcb316fff6" integrity="sha384-LK+72iGuqatMxjodUTxa5Apm5Tj2HqH6jgVCbNfiUqJZ7F1VM3rgnuKExRlcsvkf" crossorigin="anonymous"></script>
@@ -242,7 +242,7 @@
   <script src="payroll_durunuri_ledger_v4.js?v=cf-b751e39d41e7f94491306ff794472c88" integrity="sha384-jZWPySYtD+46zSWwXJsPMv3fVcKAxMSV5nD20ugko0ua+RTAGwn4xreuy86GTFUe" crossorigin="anonymous"></script>
   <script src="accounting_withholding_payment.js?v=cf-3ba43e4f53f29124ffd33640edb76053" integrity="sha384-HqIlQiQExox55qWCm90rt9pkw+4yp22MlGeoTzUQVliwnJtPMne3HKlV0y4ptfOc" crossorigin="anonymous"></script>
   <script src="insurance_payment.js?v=1.0.1"></script>
-  <script src="accounting_expense_execution_v1_2_2.js?v=cf-0d8f7f89a6bc6fa792237d025a7703ba" integrity="sha384-0Kn+dyCj+h7GhEZw48c08NK6kmqmTos2LXZJqpdPcJrKehPRH8xm3AMAtt6q23da" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution_v1_2_3.js?v=cf-46afa20a08825bab4f9a72bd24955d7b" integrity="sha384-+cyxrP7NfpkxwrXUrzyb2k7oFN2dOf8r9CXO+XbfpGc3sduPLlYputxEj9N0UgCl" crossorigin="anonymous"></script>
   <script src="accounting_payment_dates.js?v=cf-4076f28cbea4b89163d511cc46d4a536" integrity="sha384-Z27Gqmur9xyfvNy1f/M8wxtjh7lMeIJdNPjnV40kTzwXiJlpbVf61mKWxM+cqFZ+" crossorigin="anonymous"></script>
 
   <style>
@@ -12380,6 +12380,7 @@ function confirmSync(type) {
                 if(entries.length&&(insertedJournalRows.length!==entries.length||insertedTransIds.length!==expectedTransIds.length
                     ||insertedTransIds.some(id=>!expectedTransIds.includes(id))))
                     return notify('일반 전표 결과 미확인','일반 전표 저장을 확인하지 못했습니다. 장부와 연동 목록을 확인해 주세요.');
+                for(const id of staged.values())window.CoopFileRetry?.finish(id);
                 if(!current())return;
                 if(taggedMarker){
                     const result=await startAccountingApprovalFollowup('tagged',taggedMarker.targets,paymentScope,current,

@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.6.22 | 파일 열람 및 미리보기 호환성 -->
+<!-- Version: v1.6.23 | 교육 파일 재시도 -->
 <html lang="ko">
 <head>
   <meta name="erp-input-labels-revision" content="20261115.1">
@@ -4218,59 +4218,83 @@ async function showInstructorRegistry(options) {
       return `${fileName}: 업로드하지 못했습니다.${message ? ` (${message})` : ''}`;
     } // End of uploadErrorMessage
 
-    // Remember only acknowledged attachments of this live draft. A later file can fail.
+    // An event may contain several kinds of files. Keep earlier receipts until
+    // the whole selection has been linked, including across an interrupted batch.
     const confirmedEventFiles = new WeakMap();
-    async function uploadEventFiles(eventId, kind, files, form=formState, owner=participationReadOwner) {
-      const rows = validateFiles(files, kind);
-      const coop = owner.coopId;
-      const current = () => !!coop && owner===participationReadOwner && dashboardData.coop_id===coop && formState===form;
-      const check = () => { if(!current()) throw new Error('파일을 저장할 대상이 변경되었습니다.'); };
+    let eventRetryAsset;
+    function eventFileRetry(){
+      if(window.CoopFileRetry?.begin)return Promise.resolve(window.CoopFileRetry);
+      if(!eventRetryAsset)eventRetryAsset=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='/shared/file_retry_v2.js?v=cf-781c0715303c851f0133b07fc4e36732';
+        script.integrity='sha384-I8yME3pufZoSIJKRBi23JKfDg8wogK8OPnucD2sIyOBtIKNOZrIzXCpQDRVBrAk6';script.crossOrigin='anonymous';
+        const timer=setTimeout(()=>script.onerror?.(),12000);
+        script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('첨부 기능을 다시 불러와 주세요.'));};
+        script.onload=()=>{clearTimeout(timer);if(window.CoopFileRetry?.begin)resolve(window.CoopFileRetry);else script.onerror();};
+        document.head.append(script);
+      }).finally(()=>{eventRetryAsset=null;});
+      return eventRetryAsset;
+    }
+    async function uploadEventFiles(eventId,kind,files,form=formState,owner=participationReadOwner,batch=null) {
+      const rows=validateFiles(files,kind),coop=owner.coopId;
+      if(!rows.length)return;
+      const current=()=>!!coop && owner===participationReadOwner && dashboardData.coop_id===coop && formState===form;
+      const check=()=>{if(!current())throw new Error('파일을 저장할 대상이 변경되었습니다.');};
       check();
-      let confirmed = confirmedEventFiles.get(form);
-      if (!confirmed) confirmedEventFiles.set(form, confirmed=new WeakMap());
-      const key = JSON.stringify([owner.userId,coop,eventId,kind]);
-      for (const file of rows) {
+      const retry=await eventFileRetry();
+      const receipts=batch||new Set(),scope=['participation',coop,eventId,kind],key=JSON.stringify(scope);
+      let confirmed=confirmedEventFiles.get(form);
+      if(!confirmed)confirmedEventFiles.set(form,confirmed=new WeakMap());
+      for(const file of rows){
         check();
         const previous=confirmed.get(file);
-        const retry=previous?.key===key;
-        if(retry && previous.linked) continue;
-        // If only the registration reply was lost, repeat the same idempotent path.
-        const uploadFile=retry?previous.body:(kind === 'PHOTO' ? await sanitizePhotoForUpload(file) : file);
+        if(previous?.key===key && previous.linked){receipts.add(previous.receipt);continue;}
+        const body=previous?.key===key?previous.body:(kind==='PHOTO'?await sanitizePhotoForUpload(file):file);
         check();
-        const path = retry ? previous.path : `${coop}/${eventId}/${kind.toLowerCase()}/${crypto.randomUUID()}_${safeStorageFileName(uploadFile.name)}`;
-        const contentType = storageContentType(uploadFile);
-        if(!retry){
-          const { error:uploadError } = await _supabase.storage.from(PARTICIPATION_BUCKET).upload(path, uploadFile, {
-            upsert:false, cacheControl:'3600', contentType
+        const receipt=await retry.begin(_supabase,scope,body,current);
+        const path=`${coop}/${eventId}/${kind.toLowerCase()}/${receipt.id}_${safeStorageFileName(body.name)}`;
+        const contentType=storageContentType(body);
+        check();
+        receipts.add(receipt);
+        if(receipt.resumed && form.currentFiles?.some(row=>row.storage_path===path)){
+          confirmed.set(file,{key,linked:true,receipt});continue;
+        }
+        const attempt={key,path,body,receipt,uploaded:previous?.path===path && previous.uploaded};
+        confirmed.set(file,attempt);
+        if(receipt.resumed&&!attempt.uploaded){
+          attempt.uploaded=await receipt.received(()=>CoopPrivateFiles.read(_supabase,PARTICIPATION_BUCKET,path));
+        }
+        check();
+        if(!attempt.uploaded){
+          const {data,error}=await _supabase.storage.from(PARTICIPATION_BUCKET).upload(path,body,{
+            upsert:false,cacheControl:'3600',contentType
           });
-          if (uploadError) throw new Error(uploadErrorMessage(uploadError, file.name));
-          confirmed.set(file,{key,path,body:uploadFile});
+          if(error||data?.path!==path)throw new Error(uploadErrorMessage(error,file.name));
+          attempt.uploaded=true;
         }
         check();
-        const { error:metaError } = await _supabase.rpc('participation_admin_add_file', {
-          p_event_id:eventId,
-          p_file_kind:kind,
-          p_storage_path:path,
-          p_original_name:file.name,
-          p_mime_type:contentType,
-          p_size_bytes:uploadFile.size
+        const {data,error}=await _supabase.rpc('participation_admin_add_file',{
+          p_event_id:eventId,p_file_kind:kind,p_storage_path:path,p_original_name:file.name,
+          p_mime_type:contentType,p_size_bytes:body.size
         });
-        if (metaError) {
-          if (!retry && current() && /^(?:22|23|42|P0|PT)/.test(metaError.code||'')) {
+        if(error){
+          if(!receipt.resumed && current() && /^(?:22|23|42|P0|PT)/.test(error.code||'')){
             confirmed.delete(file);
-            await _supabase.storage.from(PARTICIPATION_BUCKET).remove([path]);
+            const removed=await _supabase.storage.from(PARTICIPATION_BUCKET).remove([path]);
+            if(!removed.error&&removed.data?.some(row=>row.name===path))receipt.finish();
           }
-          throw metaError;
+          throw error;
         }
-        confirmed.set(file,{key,linked:true});
+        if(!data?.file_id||data.storage_path!==path)throw Error('파일 등록 결과를 확인하지 못했습니다.');
+        confirmed.set(file,{key,linked:true,receipt});
         check();
-        if (kind === 'PHOTO') {
-          // The stored privacy-sanitized original remains unchanged if a display-copy upload fails.
-          try { await CoopParticipationImages.uploadCopies(_supabase,path,uploadFile,current); }
+        if(kind==='PHOTO'){
+          try { await CoopParticipationImages.uploadCopies(_supabase,path,body,current); }
           catch (_) { check(); showAlert('formAlert','사진 원본은 저장했습니다. 화면용 사진은 다시 열 때 준비합니다.','warning'); }
         }
       }
       check();
+      if(!batch)receipts.forEach(r=>r.finish());
     } // End of uploadEventFiles
 
     async function getSignedFileUrl(path) {
@@ -4739,18 +4763,20 @@ async function showInstructorRegistry(options) {
         const materialFiles = sentDraft?sentDraft.files.materialFiles:document.getElementById('materialFiles').files;
         const photoFiles = sentDraft?sentDraft.files.photoFiles:document.getElementById('photoFiles').files;
         const rosterScanFiles = sentDraft?sentDraft.files.rosterScanFiles:document.getElementById('rosterScanFiles').files;
+        const uploadBatch=new Set();
         if (materialFiles.length > 0) {
           showLoading(true, '강의 자료를 업로드하는 중...');
-          await uploadEventFiles(eventId, 'MATERIAL', materialFiles,savingForm,uploadOwner);
+          await uploadEventFiles(eventId, 'MATERIAL', materialFiles,savingForm,uploadOwner,uploadBatch);
         }
         if (photoFiles.length > 0) {
           showLoading(true, '행사 사진을 업로드하는 중...');
-          await uploadEventFiles(eventId, 'PHOTO', photoFiles,savingForm,uploadOwner);
+          await uploadEventFiles(eventId, 'PHOTO', photoFiles,savingForm,uploadOwner,uploadBatch);
         }
         if (rosterScanFiles.length > 0) {
           showLoading(true, '출석부 스캔본을 업로드하는 중...');
-          await uploadEventFiles(eventId, 'ROSTER_SCAN', rosterScanFiles,savingForm,uploadOwner);
+          await uploadEventFiles(eventId, 'ROSTER_SCAN', rosterScanFiles,savingForm,uploadOwner,uploadBatch);
         }
+        uploadBatch.forEach(r=>r.finish());
         const changedAfterSave=savingDraft?finishEventDraftSave(savingDraft,sentDraft,eventId):false;
         if(PARTICIPATION_EDUCATION_VIEW&&(savingOwner!==eventDraftOwner()||savingVisit!==eventDraftVisit||window.frameElement?.hidden))return;
         if(savingDraft&&!changedAfterSave)window.ErpWorkspaceResume?.checkpoint(document.getElementById('eventModal'));

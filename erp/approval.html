@@ -1,6 +1,6 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
-<!-- Version: v1.2.248 | 파일 열람 및 미리보기 호환성 -->
+<!-- Version: v1.2.249 | 임시저장 첨부 재시도 -->
 <html lang="ko">
 <head>
 <script defer src="/shared/private_files_v1_1.js?v=cf-8330c9579b85b0c4f23427dcb316fff6" integrity="sha384-LK+72iGuqatMxjodUTxa5Apm5Tj2HqH6jgVCbNfiUqJZ7F1VM3rgnuKExRlcsvkf" crossorigin="anonymous"></script>
@@ -16,7 +16,7 @@
 <script src="../shared/safe_diagnostics.js?v=20261003-2"></script>
   <script>console.log('[Version] v1.2.246 | approval.html');</script>
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
-  <script src="accounting_expense_execution_v1_2_2.js?v=cf-0d8f7f89a6bc6fa792237d025a7703ba" integrity="sha384-0Kn+dyCj+h7GhEZw48c08NK6kmqmTos2LXZJqpdPcJrKehPRH8xm3AMAtt6q23da" crossorigin="anonymous"></script>
+  <script src="accounting_expense_execution_v1_2_3.js?v=cf-46afa20a08825bab4f9a72bd24955d7b" integrity="sha384-+cyxrP7NfpkxwrXUrzyb2k7oFN2dOf8r9CXO+XbfpGc3sduPLlYputxEj9N0UgCl" crossorigin="anonymous"></script>
   <script src="../shared/official_notice.js?v=1.0.0"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -4357,13 +4357,24 @@ function rememberApprovalDraftUpload(local) {
 async function uploadApprovalDraftAttachment(scope,context,file){
     const draftId=context.draftId, prior=approvalDraftSavedUploads.get(file);
     if(prior?.actor===scope.actor&&prior.draftId===draftId)return prior.item;
-    const receipt={id:crypto.randomUUID(),phase:'upload',draftId};
+    if(!window.CoopFileRetry?.begin)await loadApprovalFeatureScript('/shared/file_retry_v2.js?v=cf-781c0715303c851f0133b07fc4e36732',
+        'sha384-I8yME3pufZoSIJKRBi23JKfDg8wogK8OPnucD2sIyOBtIKNOZrIzXCpQDRVBrAk6',()=>!!window.CoopFileRetry?.begin);
+    const current=()=>approvalDraftSaveCurrent(context);
+    const transfer=await CoopFileRetry.begin(_supabase,['approval-draft',scope.coop,context.target,draftId],file,current);
+    if(!current())throw Error('임시저장 대상이 바뀌었습니다.');
+    const receipt={id:transfer.id,phase:'upload',draftId};
     const path=buildApprovalDraftStoragePath(draftId,receipt.id);
     const name=file.name||'attachment';
     const local={scope,context,receipt,upload:{file,item:{
         rawRef:`attachments/${path}?display_name=${encodeURIComponent(name)}`,
         displayName:name,size:file.size,mimeType:String(file.type||'').trim(),uploadedAt:new Date().toISOString()
     }}};
+    // The existing draft journal tracks an outstanding write, not the reselected file.
+    if(transfer.resumed&&await transfer.received(()=>CoopPrivateFiles.read(_supabase,'attachments',path))){
+        if(!current())throw Error('임시저장 대상이 바뀌었습니다.');
+        rememberApprovalDraftUpload(local);
+        return local.upload.item;
+    }
     await sendApprovalDraftStep(local,async()=>{
         const {data,error}=await _supabase.storage.from('attachments').upload(path,file,{upsert:false});
         if(error||data?.path!==path)throw error||Error('APPROVAL_DRAFT_UPLOAD_UNCONFIRMED');
@@ -5118,9 +5129,13 @@ function reconcileApprovalDraftSavedAttachments(submitted, submittedItems, saved
     const confirmed = new Map(savedItems.map(item => [item.rawRef, item]));
     const replacements = new Map(submitted.map((descriptor,index) => [descriptor.id,
         confirmed.get(normalizeApprovalDraftAttachmentItem(submittedItems[index])?.rawRef)]));
-    const next = current.map(descriptor => {
-        const saved = replacements.get(descriptor.id);
-        return saved ? {kind:'saved',item:saved} : descriptor;
+    const linked=new Set(current.filter(x=>x.kind==='saved').map(x=>x.item.rawRef));
+    const next = current.flatMap(descriptor => {
+        const saved=replacements.get(descriptor.id);
+        if(!saved||descriptor.kind==='saved')return [saved?{kind:'saved',item:saved}:descriptor];
+        if(linked.has(saved.rawRef))return [];
+        linked.add(saved.rawRef);
+        return [{kind:'saved',item:saved}];
     });
     const localFiles = next.filter(descriptor => descriptor.kind === 'local').map(descriptor => descriptor.file);
     const input = document.getElementById('attachFile');
@@ -5172,6 +5187,11 @@ function adoptApprovalDraftSave(local,row) {
     context.updatedAt=currentApprovalDraftUpdatedAt;
     const savedItems=row.attachment_links.map(normalizeApprovalDraftAttachmentItem).filter(Boolean);
     if(local.receipt.phase==='save'){
+        for(const item of savedItems){
+            const ref=parseStorageObjectRef(item.rawRef);
+            if(ref?.bucket==='attachments'&&ref.path.startsWith('approval_drafts/'+local.scope.auth+'/'+id+'/'))
+                window.CoopFileRetry?.finish(ref.path.split('/').pop());
+        }
         reconcileApprovalDraftSavedAttachments(local.ordered,local.attachments,savedItems);
         approvalDraftWriteConfirmed=true;
     }
@@ -5183,7 +5203,15 @@ async function writeApprovalDraftSnapshot(context,payload,ordered,attachments,ph
     const receipt={id:crypto.randomUUID(),phase,draftId:context.draftId};
     const local={scope:context.scope,context,receipt,payload,ordered,attachments};
     const row=await sendApprovalDraftStep(local,async()=>{
-        const response=await persistApprovalDraftRecord(receipt.draftId,payload,attachments,{applySaved:false,receipt,ifMatch:context.updatedAt});
+        // A retry may select an attachment which is already in the refreshed draft.
+        const linked=new Set(ordered.filter(x=>x.kind==='saved').map(x=>x.item.rawRef));
+        const unique=phase!=='save'?attachments:attachments.filter((item,i)=>{
+            if(ordered[i]?.kind==='saved')return true;
+            if(linked.has(item.rawRef))return false;
+            linked.add(item.rawRef);
+            return true;
+        });
+        const response=await persistApprovalDraftRecord(receipt.draftId,payload,unique,{applySaved:false,receipt,ifMatch:context.updatedAt});
         if(receipt.draftId&&toPositiveDocId(response?.id)!==receipt.draftId||!Array.isArray(response?.attachment_links))
             throw Error('APPROVAL_DRAFT_SAVE_FAILED');
         return response;

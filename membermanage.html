@@ -1,7 +1,8 @@
 <!-- UI modal revision: 20261013.1 — preserve business versions, authority and drafts. -->
 <!DOCTYPE html>
 <!--
-Version: v1.0.370
+Version: v1.0.371
+Change: 2027-01-01 - 단체 로고 재시도.
 Change: 2026-12-31 - 본인 환급계좌 저장 후 감자·탈퇴 신청 복귀.
 Change: 2026-12-30 - 자유게시판 소개 동의·철회 및 확인창 초점, 긴 글과 비교 기호 표시 복구.
 Change: 2026-12-30 - 로그인 방법 관리 재진입 후 인증코드 받기 버튼 복원 및 해제 확인 시 이전 입력란 정리.
@@ -3395,6 +3396,7 @@ let portalCertificateAssetIntent = null;
 let portalConfettiPending = null;
 const portalFeatureAssets = (() => {
 const assets = {
+fileRetry: ['/shared/file_retry_v2.js?v=cf-781c0715303c851f0133b07fc4e36732','sha384-I8yME3pufZoSIJKRBi23JKfDg8wogK8OPnucD2sIyOBtIKNOZrIzXCpQDRVBrAk6',()=>!!window.CoopFileRetry?.begin],
 photoInput: ['/shared/photo_input_v1.js?v=cf-78562fd69c0b5aebf01027eae7df924d','sha384-0hqtjUHow5w71Vtj+2/MmG518H62hGpSThi485VG/dc3aMKIQfti5HOsNVq8ZjT1',()=>window.CoopPhotoInput?.version==='1.0.0'],
 confetti: ['https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js','sha384-xgNdoEQu0JeBEAN3/f7mrS+EPOsrmARCvhS7PEpk7QI2wvo4YOF3xY3EjQGKHAY9',()=>typeof window.confetti==='function'],
 // The supported Kakao URL does not respond with CORS for a cross-origin SRI request.
@@ -4147,7 +4149,7 @@ let task = state.photoTasks.get(file);
 if(!task || (!task.pending && task.result.error)) {
 task = {file,owner:state.owner,key:state.key,feedbackRevision:request.feedbackRevision,pending:true,offered:false,detached:false,checking:false,result:null};
 state.photoTasks.set(file,task);
-task.promise = Promise.resolve().then(()=>uploadPartnerLogoFile(file,request)).then(url=>({url}),error=>({error})).then(result=>{
+task.promise = Promise.resolve().then(()=>uploadPartnerLogoFile(file,request)).then(photo=>photo,error=>({error})).then(result=>{
 task.pending = false;task.result = result;
 const latest = portalPartnerDrafts.get(task.key);
 if(latest?.photoTasks === state.photoTasks && latest.file !== file) state.photoTasks.delete(file);
@@ -15450,6 +15452,7 @@ state.awaiting = !!requested || (data?.status === 'pending' && !!data.requested_
 const check = state.checkWrite;
 if (check && state.awaiting && samePortalPartnerSnapshot(check.submitted,baseline)) {
     // The server already has this submission. Retire only its exact file.
+    check.receipt?.finish();
     if (snapshot.file && snapshot.file === check.file) {
         state.file = null;restorePortalPartnerFileInput(null);
         state.photoTasks?.delete(check.file);
@@ -15541,27 +15544,43 @@ throw new Error('파트너 로고 업로드 경로를 만들 수 없습니다. �
 
 const rawExt = String(file.name || '').split('.').pop() || 'png';
 const safeExt = rawExt.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'png';
-const fileName = `partners/${coopId}/${profileId}/${Date.now()}_${Math.random().toString(36).slice(2, 11)}.${safeExt}`;
-
-await portalFeatureAssets.load('photoInput');
+await Promise.all([portalFeatureAssets.load('photoInput'),portalFeatureAssets.load('fileRetry')]);
 if (!currentPortalPartnerRequest(request)) throw new Error('신청 대상이 변경되었습니다.');
 file = await window.CoopPhotoInput.clean(file);
 if (!currentPortalPartnerRequest(request)) throw new Error('신청 대상이 변경되었습니다.');
-if (window.CoopDisplayImages) return window.CoopDisplayImages.upload(_supabase, file, fileName);
-const { error: uploadError } = await _supabase.storage
-.from('assets')
-.upload(fileName, file, {
-cacheControl: '3600',
-upsert: false
-});
-
-if (uploadError) throw uploadError;
-
-const { data: urlData } = _supabase.storage
-.from('assets')
-.getPublicUrl(fileName);
-
-return urlData.publicUrl;
+const current=()=>currentPortalPartnerRequest(request);
+const receipt=await CoopFileRetry.begin(_supabase,['partner-logo',coopId,profileId,request.memberId],file,current);
+if(!current())throw Error('신청 대상이 변경되었습니다.');
+const fileName=`partners/${coopId}/${profileId}/${receipt.at}_${receipt.id}.${safeExt}`;
+const bucket=_supabase.storage.from('assets');
+const url=bucket.getPublicUrl(fileName).data.publicUrl;
+if(receipt.resumed){
+    // Only this freshly constructed public asset URL, never a URL from a form.
+    const read=async source=>{
+        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+        try {
+            const res=await fetch(source,{signal:controller.signal,cache:'no-store',redirect:'error',credentials:'omit'});
+            if(!res.ok){
+                const info=await res.json().catch(()=>({}));
+                throw Object.assign(Error('사진 확인 실패'),{status:res.status,code:info.error||info.code||info.message});
+            }
+            return await res.blob();
+        } finally {clearTimeout(timer);}
+    };
+    if(await receipt.received(()=>read(url))){
+        const variant=await window.CoopDisplayImages?.prepare(file).catch(()=>null);
+        if(variant&&current()){
+            const display=bucket.getPublicUrl(fileName+'.screen.webp').data.publicUrl;
+            if(await CoopFileRetry.received(()=>read(display),variant,current))return {url:display,receipt};
+        }
+        return {url,receipt};
+    }
+}
+if(!current())throw Error('신청 대상이 변경되었습니다.');
+if(window.CoopDisplayImages)return {url:await window.CoopDisplayImages.upload(_supabase,file,fileName),receipt};
+const {data,error}=await bucket.upload(fileName,file,{cacheControl:'3600',upsert:false});
+if(error||data?.path!==fileName)throw error||Error('로고 저장 결과를 확인하지 못했습니다.');
+return {url,receipt};
 }
 
 // 2. 파트너 신청 제출 (상태 체크 + 이미지 업로드 + RPC 호출)
@@ -15577,7 +15596,7 @@ return showModal(`🚫 신청 불가\n\n현재 회원님의 상태는 '${myStatu
 // [2] 입력값 확인
 const values = new Map(request.snapshot.values);
 const name = values.get('ptName').trim(),desc = values.get('ptDesc').trim(),link = values.get('ptLink').trim();
-let logoUrl = values.get('ptLogoUrl');
+let logoUrl = values.get('ptLogoUrl'),receipt;
 
 if(!name || !desc) return showModal('단체명과 소개를 입력해주세요.');
 
@@ -15596,7 +15615,7 @@ attempted = true;
 const photo = await preparePortalPartnerPhoto(request);
 if(photo.pending) return;
 if(photo.error) throw photo.error;
-logoUrl = photo.url;
+logoUrl = photo.url;receipt=photo.receipt;
 }
 if (!currentPortalPartnerRequest(request)) return;
 
@@ -15605,7 +15624,13 @@ if (!currentPortalPartnerRequest(request)) return;
 failureStage = 'rpc_call';
 attempted = true;
 const submitted = {values:[['ptName',name],['ptDesc',desc],['ptLink',link],['ptLogoUrl',logoUrl]],file:null};
-const check = {submitted,file:request.snapshot.file,pending:true};
+if(receipt?.resumed&&unchangedPartnerRequest(request.state,submitted)){
+    receipt.finish();
+    request.state.photoTasks?.delete(request.snapshot.file);
+    request.state.file=null;applyPortalPartnerSnapshot(submitted);
+    return;
+}
+const check = {submitted,file:request.snapshot.file,pending:true,receipt};
 // Let the original request settle once. Release the page sooner than the
 // transport deadline without authorizing a second write on a stale read.
 const response = ERPWriteResult.send(() => _supabase.rpc('request_partner_change', {
@@ -15626,6 +15651,7 @@ finally { clearTimeout(timer); }
 const state = request.state;
 if (!currentPortalPartnerState(state)) return;
 const accepted = () => {
+receipt?.finish();
 const current = portalPartnerSnapshot();
 state.baseline = submitted;state.loaded = true;state.awaiting = true;state.status = '공개 승인 대기 중 (수정 가능)';
 // Clear only the warning that preceded this request, not a newer photo choice.
