@@ -1,4 +1,4 @@
-const VERSION='20261223-1';
+const VERSION='20270102-1';
 const SUN_IMAGE='/shared/sun_share.png';
 const SUN_ICON='/shared/sun_favicon.svg?v=1.0.0';
 const NOINDEX='noindex, nofollow, noarchive, nosnippet';
@@ -380,6 +380,179 @@ async function brandForHtml(request,env,ctx){
   }
   return {value:cached?.value||{},mode:cached?(cached.fresh?'cached':'stale'):'default'};
 }
+const SUPABASE_REST='https://ifdqlwxgqgsvnawmhlfc.supabase.co/rest/v1';
+const seoRefreshAfter=new Map();
+const seoKey=origin=>new Request(origin+'/__public_seo_cache_v1');
+const feedKey=origin=>new Request(origin+'/__public_feed_cache_v1');
+const stripXmlCtrl=s=>String(s||'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,'');
+const plainExcerpt=(html,max=260)=>{
+  const text=stripXmlCtrl(html).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+  return text.length>max?text.slice(0,max-1).trimEnd()+'…':text;
+};
+const validIsoDate=value=>{
+  const d=value?new Date(value):null;
+  return d&&!Number.isNaN(d.getTime())?d:null;
+};
+async function readSeoCache(origin){
+  try{
+    const r=await caches.default.match(seoKey(origin));
+    return r?{value:await r.json(),fresh:Number(r.headers.get('x-coop-seo-fresh-until'))>Date.now()}:null;
+  }catch(_){return null;}
+}
+async function refreshPublicSeo(p,u){
+  const origin=p.origin||u.origin;
+  const hostHeader=p.origin?new URL(p.origin).hostname:u.hostname;
+  const headers={apikey:BRAND_KEY,'x-public-host':hostHeader};
+  try{
+    const [settingsRes,faqsRes]=await Promise.allSettled([
+      fetch(SUPABASE_REST+'/rpc/get_public_home_settings',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}',redirect:'manual',signal:AbortSignal.timeout(3000)}),
+      fetch(SUPABASE_REST+'/site_faqs?select=question,answer&is_visible=eq.true&order=display_order.asc&limit=30',{method:'GET',headers,redirect:'manual',signal:AbortSignal.timeout(3000)})
+    ]);
+    let phone='',email='',address='';
+    if(settingsRes.status==='fulfilled'&&settingsRes.value.ok){
+      const s=await settingsRes.value.json();
+      if(s&&typeof s==='object'){
+        phone=stripXmlCtrl(s.contact_phone).trim().slice(0,80);
+        email=stripXmlCtrl(s.contact_email).trim().slice(0,120);
+        address=stripXmlCtrl(s.contact_address).trim().slice(0,240);
+      }
+    }
+    let faqs=[];
+    if(faqsRes.status==='fulfilled'&&faqsRes.value.ok){
+      const list=await faqsRes.value.json();
+      if(Array.isArray(list)){
+        faqs=list.map(row=>({
+          q:plainExcerpt(row?.question,300),
+          a:plainExcerpt(row?.answer,1200)
+        })).filter(item=>item.q&&item.a);
+      }
+    }
+    const value={phone,email,address,faqs};
+    try{await caches.default.put(seoKey(origin),new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json','Cache-Control':'public,max-age=86400','x-coop-seo-fresh-until':String(Date.now()+300000)}}));}catch(_){}
+    return value;
+  }catch(_){return null;}
+}
+async function seoForHtml(request,ctx){
+  const u=new URL(request.url),p=getProfile(u.hostname);
+  if(!isPublic(p,u.hostname)||cleanPath(u.pathname)!=='/')return null;
+  const origin=p.origin||u.origin;
+  const cached=await readSeoCache(origin);
+  if(cached?.fresh)return cached.value;
+  if(cached){
+    if(ctx?.waitUntil&&Date.now()>=(seoRefreshAfter.get(origin)||0)){
+      seoRefreshAfter.set(origin,Date.now()+30000);
+      ctx.waitUntil(refreshPublicSeo(p,u));
+    }
+    return cached.value;
+  }
+  const task=refreshPublicSeo(p,u);
+  if(ctx?.waitUntil)ctx.waitUntil(task);
+  let timer;
+  try{
+    return await Promise.race([task,new Promise(r=>{timer=setTimeout(()=>r(null),1200);})]);
+  }finally{clearTimeout(timer);}
+}
+async function publicFeedData(p,u){
+  const origin=p.origin||u.origin;
+  try{
+    const hit=await caches.default.match(feedKey(origin));
+    if(hit)return await hit.json();
+  }catch(_){}
+  const hostHeader=p.origin?new URL(p.origin).hostname:u.hostname;
+  const headers={apikey:BRAND_KEY,'x-public-host':hostHeader};
+  const [noticesRes,legalRes]=await Promise.allSettled([
+    fetch(SUPABASE_REST+'/coop_notices?select=id,title,content,category,created_at,updated_at&status=eq.published&is_members_only=eq.false&order=created_at.desc&limit=20',{method:'GET',headers,redirect:'manual',signal:AbortSignal.timeout(2500)}),
+    fetch(SUPABASE_REST+'/rpc/get_public_site_legal_status',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}',redirect:'manual',signal:AbortSignal.timeout(2500)})
+  ]);
+  let notices=[],ok=false;
+  if(noticesRes.status==='fulfilled'&&noticesRes.value.ok){
+    const rows=await noticesRes.value.json();
+    if(Array.isArray(rows)){
+      ok=true;
+      notices=rows.filter(r=>r&&r.id!=null&&typeof r.title==='string'&&r.title.trim()).map(r=>({
+        id:String(r.id),
+        title:stripXmlCtrl(r.title).trim().slice(0,200),
+        category:stripXmlCtrl(r.category||'공지').trim().slice(0,40),
+        summary:plainExcerpt(r.content,260),
+        date:r.updated_at||r.created_at||''
+      }));
+    }
+  }
+  let legal={privacy:true,terms:true};
+  if(legalRes.status==='fulfilled'&&legalRes.value.ok){
+    const st=await legalRes.value.json();
+    if(st&&typeof st==='object'){
+      ok=true;
+      legal={privacy:Boolean(st.privacy),terms:Boolean(st.terms)};
+    }
+  }
+  const value={notices,legal,fetchedAt:new Date().toISOString()};
+  if(ok){
+    try{await caches.default.put(feedKey(origin),new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json','Cache-Control':'public,max-age=300'}}));}catch(_){}
+  }
+  return value;
+}
+function buildDynamicSitemap(p,feed){
+  const origin=p.origin;
+  const latestNotice=validIsoDate(feed?.notices?.[0]?.date);
+  const lastmod=(latestNotice?latestNotice.toISOString():'2027-01-02').slice(0,10);
+  const legal=feed?.legal||{privacy:true,terms:true};
+  const paths=['/','/signup'];
+  if(p.id==='main')paths.push('/rules','/coop_system','/quiz');
+  if(legal.privacy)paths.push('/privacy');
+  if(legal.terms)paths.push('/terms');
+  const urls=paths.map(path=>`  <url>\n    <loc>${esc(origin+path)}</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+}
+function buildDynamicRss(p,feed){
+  const origin=p.origin;
+  const notices=Array.isArray(feed?.notices)?feed.notices:[];
+  const legal=feed?.legal||{privacy:true,terms:true};
+  const fallbackDate=new Date('2027-01-02T00:00:00Z');
+  const newestDate=validIsoDate(notices[0]?.date)||fallbackDate;
+  const items=[];
+  for(const n of notices){
+    const pub=validIsoDate(n.date)||newestDate;
+    const desc=n.summary||`${p.name} 공개 공지사항입니다.`;
+    items.push(`    <item>\n      <title>${esc(n.title)}</title>\n      <link>${esc(origin+'/#documents')}</link>\n      <guid isPermaLink="false">${esc(origin+'/notice/'+n.id)}</guid>\n      <pubDate>${pub.toUTCString()}</pubDate>${n.category?`\n      <category>${esc(n.category)}</category>`:''}\n      <description>${esc(desc)}</description>\n    </item>`);
+  }
+  const core=[
+    {title:`${p.name} 홈페이지`,path:'/',desc:p.description},
+    {title:'조합원 가입 안내',path:'/signup',desc:`${p.name} 조합원 가입 절차와 출자 참여 안내입니다.`}
+  ];
+  if(p.id==='main'){
+    core.push(
+      {title:'조합 규정집',path:'/rules',desc:'조합의 정관과 운영 규약, 조합원 권리와 의무를 확인할 수 있습니다.'},
+      {title:'협동조합 운영 시스템',path:'/coop_system',desc:'조합원 관리, 전자결재, 문서함과 임직원 관리를 연결한 협동조합 운영 시스템을 소개합니다.'},
+      {title:'햇빛 퀴즈',path:'/quiz',desc:'태양광과 에너지 전환을 쉽고 재미있게 알아보는 햇빛 퀴즈입니다.'}
+    );
+  }
+  if(legal.privacy)core.push({title:'개인정보 처리방침',path:'/privacy',desc:`${p.name} 개인정보 처리방침입니다.`});
+  if(legal.terms)core.push({title:'서비스 이용약관',path:'/terms',desc:`${p.name} 홈페이지 서비스 이용약관입니다.`});
+  const corePub=fallbackDate.toUTCString();
+  for(const c of core){
+    const link=origin+c.path;
+    items.push(`    <item>\n      <title>${esc(c.title)}</title>\n      <link>${esc(link)}</link>\n      <guid isPermaLink="true">${esc(link)}</guid>\n      <pubDate>${corePub}</pubDate>\n      <description>${esc(c.desc)}</description>\n    </item>`);
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>${esc(p.name)}</title>\n    <link>${esc(origin+'/')}</link>\n    <description>${esc(p.description)}</description>\n    <language>ko-KR</language>\n    <lastBuildDate>${newestDate.toUTCString()}</lastBuildDate>\n    <atom:link href="${esc(origin+'/rss.xml')}" rel="self" type="application/rss+xml" />\n${items.join('\n')}\n  </channel>\n</rss>\n`;
+}
+function buildOrgSchema(origin,name,logo,seo,includeFaq){
+  const org={'@type':'Organization','@id':origin+'#organization',name,url:origin,logo};
+  if(seo?.phone)org.telephone=seo.phone;
+  if(seo?.email)org.email=seo.email;
+  if(seo?.address)org.address={'@type':'PostalAddress',streetAddress:seo.address,addressCountry:'KR'};
+  const graph=[
+    org,
+    {'@type':'WebSite','@id':origin+'#website',url:origin,name,inLanguage:'ko-KR',publisher:{'@id':origin+'#organization'}}
+  ];
+  if(includeFaq&&Array.isArray(seo?.faqs)&&seo.faqs.length>0){
+    graph.push({
+      '@type':'FAQPage','@id':origin+'#faq',url:origin,inLanguage:'ko-KR',
+      mainEntity:seo.faqs.map(({q,a})=>({'@type':'Question',name:q,acceptedAnswer:{'@type':'Answer',text:a}}))
+    });
+  }
+  return {'@context':'https://schema.org','@graph':graph};
+}
 function brandIconVersion(url){
   let hash=2166136261;
   for(let i=0;i<url.length;i++)hash=Math.imul(hash^url.charCodeAt(i),16777619);
@@ -419,7 +592,7 @@ const HOST_PROFILES=new Map([
   ['ggenergy.coopco.kr',PROFILES.gyeonggiEnergy],['auth.coopco.kr',PROFILES.auth]
 ]);
 const INSTRUCTOR_REGISTRATION='/instructor_register';
-const PRIVATE_PREFIXES=['/erp','/membermanage','/auth_callback','/auth_broker','/guardian_consent',INSTRUCTOR_REGISTRATION,'/vote','/minutes','/bak','/terms','/privacy'];
+const PRIVATE_PREFIXES=['/erp','/membermanage','/auth_callback','/auth_broker','/guardian_consent',INSTRUCTOR_REGISTRATION,'/vote','/minutes','/bak'];
 
 // Old ERP bookmarks must land on existing app entry points, not on a generic
 // fallback. Auth/API callbacks and unrelated or unknown paths are not aliases.
@@ -596,16 +769,19 @@ function minuteShareCard(p,url){
   return {title:kind?ordinal+kind+' 의사록':'의사록 열람·서명',canonical:canonical.href};
 }
 
-const profilePages=new Set(['/','/signup','/join','/membermanage','/erp','/erp/index','/minutes/sign_login','/pay','/rules','/coop_system']);
+const profilePages=new Set(['/','/signup','/join','/membermanage','/erp','/erp/index','/minutes/sign_login','/pay','/rules','/coop_system','/privacy','/terms']);
 function pageProfile(p,url,branding) {
-  if(!profilePages.has(cleanPath(url.pathname)) || ['auth','unregistered','federation-public'].includes(p.id))return p;
-  const name=branding.coop_name?.trim()||'협동조합';
+  const path=cleanPath(url.pathname);
+  if(!profilePages.has(path) || ['auth','unregistered','federation-public'].includes(p.id))return p;
+  const fallback=(path==='/privacy'||path==='/terms')?p.name:'협동조합';
+  const name=branding.coop_name?.trim()||fallback;
   return {...p,name,appName:(p.appName||p.name).replaceAll(p.name,()=>name),description:(p.description||'').replaceAll(p.name,()=>name)};
 }
 // Keep the main site's SEO text, verification tags and schema. Substitute only
 // the marked organization fields, using the already scoped origin cache.
-function mainProfileHtml(rewriter,p,url,branding){
+function mainProfileHtml(rewriter,p,url,branding,seo=null){
   const {name}=pageProfile(p,url,branding);
+  const isHome=cleanPath(url.pathname)==='/';
   return rewriter
     .on('head',{element(e){e.prepend('<meta name="coop-tenant-name" content="'+esc(name)+'">',{html:true});}})
     .on('title[data-org-title]',{element(e){e.setInnerContent(e.getAttribute('data-org-title').replace('{name}',()=>name));}})
@@ -615,14 +791,11 @@ function mainProfileHtml(rewriter,p,url,branding){
     .on('#siteBrandName,#opsContactOrgName,[data-public-coop-name]',{element(e){e.setInnerContent(name);}})
     .on('script[data-org-schema]',{element(e){
       const origin=url.origin+'/';
-      const schema={'@context':'https://schema.org','@graph':[
-        {'@type':'Organization','@id':origin+'#organization',name,url:origin,logo:e.getAttribute('data-org-schema')},
-        {'@type':'WebSite','@id':origin+'#website',url:origin,name,inLanguage:'ko-KR',publisher:{'@id':origin+'#organization'}}
-      ]};
+      const schema=buildOrgSchema(origin,name,e.getAttribute('data-org-schema'),seo,isHome);
       e.setInnerContent(JSON.stringify(schema).replaceAll('<','\\u003c'),{html:true});
     }});
 }
-function headMetadata(p,url,branding={},card=null){
+function headMetadata(p,url,branding={},card=null,seo=null){
   const pathname=cleanPath(url.pathname),blocked=noIndex(p,url.hostname,url.pathname),label=labelFor(p,url.pathname);
   p=pageProfile(p,url,branding);
   const title=card?card.title:label?`${label} | ${p.name}`:p.appName;
@@ -646,12 +819,7 @@ function headMetadata(p,url,branding={},card=null){
     +icon+'<link rel="apple-touch-icon" href="'+esc(image)+'">';
   if(!blocked&&p.naver)result+=meta('name','naver-site-verification',p.naver);
   if(!blocked&&p.feedOrigin)result+='<link rel="alternate" type="application/rss+xml" title="'+esc(p.name)+' RSS" href="'+p.feedOrigin+'/rss.xml">';
-  if(!blocked)result+='<script type="application/ld+json">'+JSON.stringify({
-    '@context':'https://schema.org','@graph':[
-      {'@type':'WebSite',name:p.name,url:origin+'/'},
-      {'@type':'Organization',name:p.name,url:origin+'/',logo:image}
-    ]
-  }).replaceAll('<','\\u003c')+'</script>';
+  if(!blocked)result+='<script type="application/ld+json">'+JSON.stringify(buildOrgSchema(origin+'/',p.name,image,seo,pathname==='/')).replaceAll('<','\\u003c')+'</script>';
   return result;
 }
 
@@ -1052,13 +1220,24 @@ async function routeRequest(request,env,ctx){
       return p.passThrough?response:withProfileHeaders(response,p,noIndex(p,hostname,url.pathname),request.method==='HEAD');
     }
   }
+  if(isPublic(p,hostname)&&['GET','HEAD'].includes(request.method)){
+    if(url.pathname==='/sitemap.xml'){
+      const feed=await publicFeedData(p,url);
+      return textResponse(request,buildDynamicSitemap(p,feed),'application/xml; charset=utf-8');
+    }
+    if(url.pathname==='/rss.xml'||url.pathname==='/feed.xml'){
+      const feed=await publicFeedData(p,url);
+      return textResponse(request,buildDynamicRss(p,feed),'application/rss+xml; charset=utf-8');
+    }
+  }
   const minuteCard=minuteShareCard(p,url);
   if(p.passThrough&&!minuteCard&&cleanPath(url.pathname)!=='/join'){
+    const seoPromise=request.method==='GET'?seoForHtml(request,ctx):null;
     const {response,brand}=await entryAndBrand(request,request,env,ctx,url);
     if(request.method!=='GET'||!(response.headers.get('content-type')||'').includes('text/html'))return response;
-    const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
+    const [{value:branding,mode},seo]=await Promise.all([brand||brandForHtml(request,env,ctx),seoPromise]);
     let banner=coopcoMemberBanner(request,response,env,url);
-    if(profilePages.has(cleanPath(url.pathname)))banner=mainProfileHtml(banner||new HTMLRewriter(),p,url,branding);
+    if(profilePages.has(cleanPath(url.pathname)))banner=mainProfileHtml(banner||new HTMLRewriter(),p,url,branding,seo);
     if(!branding.icon_url){
       if(banner||skipHomeEditor(url)||needsClient(url)){
         const home=homeScripts(banner||new HTMLRewriter(),url).transform(response);
@@ -1092,13 +1271,14 @@ async function routeRequest(request,env,ctx){
     const headers=new Headers(request.headers);headers.delete('if-none-match');headers.delete('if-modified-since');
     assetRequest=new Request(request,{method:headRequest?'GET':request.method,headers});
   }
+  const seoPromise=!headRequest&&request.method==='GET'?seoForHtml(request,ctx):null;
   const {response,brand}=await entryAndBrand(request,assetRequest,env,ctx,url),blocked=noIndex(p,hostname,url.pathname);
   if(!(response.headers.get('content-type')||'').toLowerCase().includes('text/html'))return withProfileHeaders(response,p,blocked,headRequest);
   if(headRequest)return withProfileHeaders(response,p,blocked,true,true);
 
-  const {value:branding,mode}=await (brand||brandForHtml(request,env,ctx));
+  const [{value:branding,mode},seo]=await Promise.all([brand||brandForHtml(request,env,ctx),seoPromise]);
   const rewritten=homeScripts(coopcoMemberBanner(request,response,env,url)||new HTMLRewriter(),url)
-    .on('head',{element(element){element.prepend(headMetadata(p,url,branding,minuteCard),{html:true});}})
+    .on('head',{element(element){element.prepend(headMetadata(p,url,branding,minuteCard,seo),{html:true});}})
     .on('head title, head link[rel="canonical"], head link[rel*="icon"], head link[rel="alternate"][type="application/rss+xml"], head script[type="application/ld+json"]',new RemoveElement())
     .on('head meta',{element(element){
       const name=(element.getAttribute('name')||element.getAttribute('property')||'').toLowerCase();

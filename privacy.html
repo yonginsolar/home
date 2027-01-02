@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-Version: v1.0.10
+Version: v1.0.11
+Change: 2027-01-02 - 외부 폰트 CSS 자체 호스팅 전환 및 메타데이터·canonical 정비.
 Change: 2026-12-26 - ERP 공개본 확인 후 일치하는 판본에만 표 서식 적용.
 Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
 -->
@@ -9,14 +10,25 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
 <script src="/shared/scroll_boundary.js?v=1.0.0" integrity="sha384-fqNN2ow5EMuREbLDIkp51xpEzsGn8uYWfXPsFeMNLBTWCP5IbGJk4Mu33BnbOlLH" crossorigin="anonymous" defer></script>
 <meta name="erp-security-revision" content="20261004.2">
 
-  <script>console.log('[Version] v1.0.10 | privacy.html'); document.documentElement.classList.add('privacy-tenant-pending');</script>
+  <script>console.log('[Version] v1.0.11 | privacy.html'); document.documentElement.classList.add('privacy-tenant-pending');</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="개인정보 처리방침입니다.">
+  <meta name="description" content="용인모두의햇빛협동조합의 개인정보 처리방침입니다." data-org-title="{name}의 개인정보 처리방침입니다.">
   <meta name="robots" content="index,follow,max-snippet:-1">
-  <title>개인정보 처리방침</title>
+  <title data-org-title="개인정보 처리방침 | {name}">개인정보 처리방침</title>
+  <link rel="canonical" href="https://www.yonginsolar.kr/privacy">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="협동조합" data-org-title="{name}">
+  <meta property="og:title" content="개인정보 처리방침" data-org-title="개인정보 처리방침 | {name}">
+  <meta property="og:description" content="용인모두의햇빛협동조합의 개인정보 처리방침입니다." data-org-title="{name}의 개인정보 처리방침입니다.">
+  <meta property="og:url" content="https://www.yonginsolar.kr/privacy">
+  <meta property="og:image" content="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/logo_thumbnail.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="개인정보 처리방침" data-org-title="개인정보 처리방침 | {name}">
+  <meta name="twitter:description" content="용인모두의햇빛협동조합의 개인정보 처리방침입니다." data-org-title="{name}의 개인정보 처리방침입니다.">
+  <meta name="twitter:image" content="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/logo_thumbnail.png">
   <link rel="icon" type="image/png" href="https://ifdqlwxgqgsvnawmhlfc.supabase.co/storage/v1/object/public/assets/favicon.png">
-  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/home_pretendard_variable_v1.css?v=cf-55ad1f033485cb5319e99c43701627fe" integrity="sha384-nxMwwCwZt0f6l1k8fpOU8gQ/paEs0WWyhCCl4q3goSZ7Q6yhA23qAr5c6wUHaazz" crossorigin="anonymous">
   <script src="/shared/theme.js?v=20261026-focus-2" integrity="sha384-Sk3rPpS/GiGEJMLz3ydePVyxIy6d1o/Jdeny3kuQNTwlInHpA2/mI9048LiEYI5p" crossorigin="anonymous"></script>
   <link href="/shared/theme.css?v=20261026-mobile-ui-1" integrity="sha384-m9m6fm/ZqHv/7FVQEn/Q7u+MwBBMh2OcED9BDKc/YXWpKCGuHP+VLYB/EPd2p21T" crossorigin="anonymous" rel="stylesheet">
   <script src="/erp/erp_read_deadline.js?v=cf-5a5940e9b2cc4dc415b8a9a50244ebac" integrity="sha384-z836MMrOjYxj6K1bX/Zoozz9LLGl9UHlO7EPJJGYqAheJXXkv4a/EYvhVzDDX0cj" crossorigin="anonymous"></script>
@@ -100,10 +112,9 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
         const content = String(documentData?.content || '').trim();
         if (!content) return showPending(coopName);
         const effectiveDate = String(documentData?.effective_date || '').trim();
-        document.title = `개인정보 처리방침 - ${coopName}`;
+        document.title = `개인정보 처리방침 | ${coopName}`;
         document.querySelector('meta[name="robots"]')?.setAttribute('content', 'index,follow,max-snippet:-1');
         document.querySelector('meta[name="description"]')?.setAttribute('content', `${coopName}의 개인정보 처리방침입니다.`);
-        document.querySelector('link[rel="canonical"]')?.remove();
         const main = document.getElementById('privacy-policy-content');
         if (!main) return reveal();
         main.replaceChildren();
@@ -171,7 +182,7 @@ Change: 2026-12-19 - 좁은 화면에서 조합명과 시행일을 분리.
       if (!window.CoopLegalReader?.mount) return fail();
       window.CoopLegalReader.mount('privacy', main, reveal, async (policy, settings) => {
         const coopName=String(policy?.coop_name || settings?.coop_name || '').trim();
-        if (expected && coopName && expected !== coopName) throw Error('PUBLIC_DOCUMENT_SCOPE');
+        if (expected && expected !== '협동조합' && coopName && expected !== coopName) throw Error('PUBLIC_DOCUMENT_SCOPE');
         if (!policy) return showPending(coopName || expected);
         // This layout represents one published revision, not all documents with that date.
         if (primary && policy.effective_date==='2026-12-19' && window.crypto?.subtle) {
